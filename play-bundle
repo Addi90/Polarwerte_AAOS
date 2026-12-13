@@ -1,0 +1,36 @@
+#!/bin/sh
+# Build the upload artifact locally. Never create a replacement key implicitly.
+set -eu
+cd "$(dirname "$0")"
+umask 077
+export JAVA_HOME="${JAVA_HOME:-$HOME/Library/Android/amazon-corretto-17.jdk/Contents/Home}"
+export PATH="$JAVA_HOME/bin:$PATH"
+tool="${BUNDLETOOL:-$HOME/Library/Android/tools/bundletool-1.18.3.jar}"
+keys="${POLARWERTE_KEYS:-$HOME/.android/polarwerte-upload}"
+store="$keys/upload.p12"
+pass="$keys/upload.pass"
+if [ "${1:-}" = "--init" ]; then
+    mkdir -m 700 "$keys"
+    openssl rand -hex 32 > "$pass"
+    keytool -genkeypair -keystore "$store" -storetype PKCS12 -storepass:file "$pass" \
+        -alias upload -keyalg RSA -keysize 4096 -sigalg SHA256withRSA \
+        -validity 10000 -dname "CN=Polarwerte Upload"
+fi
+if [ ! -s "$store" ] || [ ! -s "$pass" ]; then
+    echo "Missing upload credentials. Restore them from a backup before building." >&2
+    exit 1
+fi
+test -f "$tool" || { echo "Set BUNDLETOOL to the bundletool-all jar." >&2; exit 1; }
+./dev testReleaseUnitTest lintRelease bundleRelease
+out=app/build/outputs/play
+mkdir -p "$out"
+tmp=$(mktemp -d "$out/tmp.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+file=Polarwerte-upload.aab
+jarsigner -keystore "$store" -storepass:file "$pass" -sigalg SHA256withRSA -digestalg SHA-256 \
+    -signedjar "$tmp/$file" app/build/outputs/bundle/release/app-release.aab upload
+jarsigner -verify -strict -keystore "$store" -storepass:file "$pass" "$tmp/$file" upload
+java -jar "$tool" validate --bundle="$tmp/$file"
+keytool -exportcert -rfc -alias upload -keystore "$store" -storepass:file "$pass" > "$out/upload-certificate.pem"
+mv "$tmp/$file" "$out/$file"
+echo "$out/$file"

@@ -12,7 +12,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[33], qualifiers="w800dp-h1280dp")
 class ExplorerTest {
-    @get:Rule val ui = createComposeRule()
+    @get:Rule(order = 0) val host = ComposeHost()
+    @get:Rule(order = 1) val ui = createComposeRule()
 
     @Test fun demoTabsAndExport() {
         var exported = false

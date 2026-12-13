@@ -18,7 +18,8 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk=[33], qualifiers="w800dp-h1280dp-mdpi")
 class RenderTest {
-    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule(order = 0) val host = ComposeHost()
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun portraitDemo() {
         ui.setContent {
@@ -31,7 +32,7 @@ class RenderTest {
             Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
         }
         Assert.assertTrue(bitmap.height > bitmap.width)
-        val file = File("build/reports/portrait.png")
+        val file = File("build/reports/${System.getProperty("polar.variant")}/portrait.png")
         file.parentFile?.mkdirs()
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
     }

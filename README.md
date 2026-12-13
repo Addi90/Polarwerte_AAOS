@@ -12,7 +12,7 @@ Im Terminal in den Ordner Android wechseln. Der Starter verwendet das lokale SDK
 - `./dev install` installiert und öffnet die App auf einem laufenden einzelnen Emulator.
 - Auf anderen Rechnern das Verzeichnis Android in Android Studio öffnen. JDK 17, Android SDK 35 und Build Tools 35.0.0 verwenden. Den Build mit `./gradlew testDebugUnitTest lintDebug assembleDebug bundleDebug` ausführen.
 
-In Android Studio das Gerät **Polarwerte AAOS** wählen und **Run** drücken. Installation und Start wurden mit diesem Profil und Software-Grafik geprüft. Beim ersten Start waren fünf simulierte Messwerte ohne zusätzliche Freigabe sichtbar. Das Google-Profil dient als Ersatz für das nur als x86_64 angebotene Polestar-Image. Die UI-Tests laufen mit Robolectric unter API 33. Das Vorschaubild entsteht unter app/build/reports/portrait.png.
+In Android Studio das Gerät **Polarwerte AAOS** wählen und **Run** drücken. Installation und Start wurden mit diesem Profil und Software-Grafik geprüft. Beim ersten Start waren fünf simulierte Messwerte ohne zusätzliche Freigabe sichtbar. Das Google-Profil dient als Ersatz für das nur als x86_64 angebotene Polestar-Image. Die UI-Tests laufen mit Robolectric unter API 33. Das Vorschaubild entsteht unter app/build/reports/testDebugUnitTest/portrait.png.
 
 ## Prüfen im Fahrzeug
 
@@ -23,3 +23,7 @@ In Android Studio das Gerät **Polarwerte AAOS** wählen und **Run** drücken. I
 5. **Demo starten** zeigt synthetische Fahrzeugwerte. BLE bleibt ein echter, manuell gestarteter Test. Die App enthält keine Netzwerkberechtigung.
 
 Die APK unter app/build/outputs/apk/debug ist für Entwicklung und Tests signiert. Die AAB-Datei unter app/build/outputs/bundle/debug ist kein veröffentlichungsfertiger Release. Installation auf dem Polestar und Zugriff auf reale Signale bleiben zu prüfen.
+
+## Google Play
+
+[Interner Automotive-Test und signierte Builds](PLAY.md)
