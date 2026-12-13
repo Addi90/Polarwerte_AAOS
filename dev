@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+export JAVA_HOME="${JAVA_HOME:-$HOME/Library/Android/amazon-corretto-17.jdk/Contents/Home}"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+case "${1:-}" in
+  studio) exec "$HOME/Applications/Android Studio.app/Contents/MacOS/studio" "$PWD" ;;
+  emulator) exec emulator -avd Polarwerte_AAOS ;;
+  install) ./gradlew assembleDebug
+    adb -e install -r app/build/outputs/apk/debug/app-debug.apk
+    exec adb -e shell am start -n de.polarwerte.explorer/.MainActivity ;;
+  "") exec ./gradlew testDebugUnitTest lintDebug assembleDebug bundleDebug ;;
+  *) exec ./gradlew "$@" ;;
+esac
