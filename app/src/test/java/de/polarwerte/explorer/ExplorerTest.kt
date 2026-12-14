@@ -19,21 +19,58 @@ class ExplorerTest {
         var exported = false
         ui.setContent {
             val context = LocalContext.current
-            var page by remember { mutableIntStateOf(0) }
+            var page by remember { mutableStateOf(DashboardPage.OVERVIEW) }
             var demo by remember { mutableStateOf(false) }
-            Explorer(page,demo,if (demo) demoRows(0) else emptyList(),"Offline","",
-                remember { BleProbe(context) },{ page=it },{ demo=!demo },{},{},{ exported=it })
+            val probe = remember { BleProbe(context) }
+            PolarTheme {
+                Dashboard(page, demo, if (demo) demoRows(0) else emptyList(), "Offline", "",
+                    probe, { page = it }, { demo = !demo }, {}, {}, { exported = it })
+            }
         }
-        ui.onNodeWithText("Demo starten").performClick()
-        ui.onNodeWithText("54,32 kWh").assertIsDisplayed()
-        ui.onNodeWithText("Explorer").performClick()
-        ui.onNodeWithText("EV_BATTERY_LEVEL",substring=true).assertIsDisplayed()
-        ui.onNodeWithText("BLE").performClick()
+        ui.onNodeWithText("Ladebereitschaft").assertIsDisplayed()
+        ui.onNodeWithText("Leistungslimit").assertIsDisplayed()
+        ui.onNodeWithText("Akkuleistung").assertIsDisplayed()
+        ui.onNodeWithText("Akkutemperatur").assertIsDisplayed()
+        ui.onNodeWithText("Menü").performClick()
         ui.onNodeWithText("Geräte suchen").assertIsDisplayed()
+        ui.onNodeWithText("Demo starten").performClick()
+        ui.onNodeWithText("Geräte suchen").assertDoesNotExist()
+        ui.onNodeWithText("Übersicht").performClick()
+        ui.onNodeWithText("126 kW").assertIsDisplayed()
+        ui.onNodeWithText("225 kW").assertIsDisplayed()
+        ui.onNodeWithText("-92,40 kW").assertIsDisplayed()
+        ui.onNodeWithText("29,40 °C").assertIsDisplayed()
+        ui.onNodeWithText("Leistungsverlauf").assertIsDisplayed()
+        ui.onNodeWithText("2 min").assertIsSelected()
+        ui.onNodeWithText("5 min").performClick().assertIsSelected()
+        ui.onNodeWithText("61 Messpunkte", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Batterie").performClick()
+        ui.onNodeWithText("Hochvolt-Akku").assertIsDisplayed()
+        ui.onNodeWithText("Batteriekarte").performClick()
+        ui.onNodeWithText("26 mV").assertIsDisplayed()
+        ui.onNodeWithText("3746–3761 mV").assertIsDisplayed()
+        ui.onAllNodesWithText("3746 mV").onFirst().assertIsDisplayed()
+        ui.onNodeWithText("3772 mV").assertIsDisplayed()
+        ui.onNodeWithText("Maximum").performClick()
+        ui.onNodeWithText("Zellgruppe 24").assertIsDisplayed()
+        ui.onNodeWithText("Temperatur").performClick()
+        ui.onNodeWithText("11,5 °C").assertIsDisplayed()
+        ui.onNodeWithText("21,3–27,4 °C").assertIsDisplayed()
+        ui.onNodeWithText("Zellspreizung").assertDoesNotExist()
+        ui.onNodeWithText("‹  Batterie").performClick()
+        ui.onNodeWithText("Hochvolt-Akku").assertIsDisplayed()
+        ui.onNodeWithText("Fahrt").performClick()
+        ui.onNodeWithText("Kilometerstand").assertIsDisplayed()
+        ui.onNodeWithText("Drehmoment vorn").assertIsDisplayed()
+        ui.onNodeWithText("Menü").performClick()
+        ui.onNodeWithText("Diagnose").performClick()
+        ui.onNodeWithText("OBD2").assertIsDisplayed()
         ui.onNodeWithText("Export").performClick()
         ui.onNodeWithText("JSON speichern").performClick()
         Assert.assertTrue(exported)
+        ui.onNodeWithText("Verbindung").performClick()
         ui.onNodeWithText("Zum Fahrzeug").performClick()
+        ui.onNodeWithText("Export").performClick()
         ui.onNodeWithText("Noch keine Signale.").assertIsDisplayed()
     }
 }

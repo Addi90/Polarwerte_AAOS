@@ -24,7 +24,7 @@ class RenderTest {
     @Test fun portraitDemo() {
         ui.setContent {
             val context = LocalContext.current
-            PolarTheme { Explorer(0,true,demoRows(0),"","",remember { BleProbe(context) },{},{},{},{},{}) }
+            PolarTheme { Dashboard(DashboardPage.OVERVIEW,true,demoRows(0),"","",remember { BleProbe(context) },{},{},{},{},{}) }
         }
         ui.waitForIdle()
         val bitmap = ui.runOnIdle {

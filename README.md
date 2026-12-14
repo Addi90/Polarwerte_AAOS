@@ -1,4 +1,4 @@
-# Polarwerte 0.1 für Android Automotive OS
+# Polarwerte 0.7 für Android Automotive OS
 
 Native Test-App in Kotlin und Jetpack Compose für das geparkte Fahrzeug. Sie nutzt den Dienst android.car und erfordert Android Automotive ab API 29. Sie läuft unabhängig von der iPhone-App. Es gibt keine Freigabe für die Nutzung während der Fahrt.
 
@@ -16,11 +16,11 @@ In Android Studio das Gerät **Polarwerte AAOS** wählen und **Run** drücken. I
 
 ## Prüfen im Fahrzeug
 
-1. Im Stand **Signale → Zugriff anfragen** öffnen. Das System entscheidet, welche Daten verfügbar sind. Der Abruf erfolgt im Vordergrund etwa einmal pro Sekunde. Die Messwerte stammen aus einzelnen Abfragen und sind nicht zwingend zeitgleich.
-2. **Explorer** zeigt zusätzlich Metadaten anderer sichtbarer Eigenschaften. Der Zeitstempel basiert auf dem Android-Messzeitpunkt und der aktuellen Systemuhr. Die angegebene Rate ist der vom Fahrzeug gemeldete Bereich. Fehlender Zugriff, fehlende Sichtbarkeit und vorübergehend fehlende Messwerte werden unterschieden.
-3. **Export** schreibt eine Momentaufnahme der zwölf gezielt ausgewählten Signale mit Status und deutscher Anzeigeformatierung in den lokalen Downloads-Ordner. JSON und CSV enthalten keine VIN, Standorte, Bluetooth-Adressen oder unbekannten Herstellerdaten. Bei einigen Fahrzeugen ist der Downloads-Ordner über die Bedienoberfläche nicht erreichbar.
-4. **BLE** sucht nach Freigabe zehn Sekunden nach Geräten. Nur den eigenen Adapter auswählen. Android 10 und 11 verlangen für BLE-Scans eine Standortfreigabe. Die App liest keinen Standort. Der Test prüft die GATT-Verbindung und bekannte serielle Dienste, schließt die Verbindung anschließend und sendet keine OBD-Befehle. Ein erkannter Dienst allein bestätigt keine funktionierende Fahrzeugdiagnose.
-5. **Demo starten** zeigt synthetische Fahrzeugwerte. BLE bleibt ein echter, manuell gestarteter Test. Die App enthält keine Netzwerkberechtigung.
+1. **Übersicht** zeigt Ladebereitschaft, Akkuleistung, Leistungslimit und Akkutemperatur. Die Akkuleistung ist der vorzeichenbehaftete Momentanwert des Hochvolt-Akkus. Der Leistungsverlauf in Übersicht und Fahrt zeigt die letzten zwei oder fünf Minuten. Orange steht für Entnahme, Blau für Leistung in den Akku. Messlücken bleiben leer. Der Verlauf wird beim Trennen verworfen und nicht dauerhaft gespeichert. Die Ladebereitschaft entspricht der aktuellen Ladegrenze des Batteriemanagementsystems (BMS). Das Leistungslimit ist die Entladegrenze des BMS. Falls der wärmste Akkusensor nicht verfügbar ist, zeigt die App die Durchschnittstemperatur aus Android Automotive, sofern vorhanden.
+2. **Batterie** zeigt Hochvolt-Akku, Laden und 12-V-Batterie. **Batteriekarte** öffnet eine eigene Seite. Bei bestehender OBD2-Verbindung startet dort eine Messung mit bis zu 108 Zellspannungen und 54 Temperatursensoren. Beim Verlassen der Karte endet die Abfrage nach dem laufenden Befehl. In der Karte zwischen **Zellspannung** und **Temperatur** wechseln und eine Messgruppe für Einzelwerte antippen. Jede Gruppe zeigt ihre kleinste und größte gültige Messung im Kopf. Minimum, Maximum und Spreizung beziehen sich auf die gültigen Werte der aktuellen Messung. Die Positionen im Akku sind unbekannt. Die Karte folgt der Diagnosereihenfolge.
+3. **Fahrt** zeigt Geschwindigkeit, Fahrstufe, Kilometerstand und Messwerte zum Antrieb.
+4. Unter **Menü → Verbindung** nur im Stand nach dem eigenen BLE-ELM327 suchen. Andere OBD-Apps vorher trennen. Android 10 und 11 verlangen dafür eine Standortfreigabe. Die App liest keinen Standort und sendet zum Fahrzeug ausschließlich UDS-22-Lesebefehle. Die Verbindung bleibt beim Seitenwechsel bestehen und endet beim Verlassen der App oder beim Trennen. Über **Fahrzeugzugriff anfragen** lassen sich die Freigaben für Android Automotive anfragen. **Demo starten** zeigt simulierte Werte.
+5. Über **Menü → Diagnose** lassen sich die einzelnen Signale prüfen. **Menü → Export** speichert eine Momentaufnahme der zwölf ausgewählten Android-Automotive-Signale als JSON oder CSV lokal in Downloads. Die App bleibt im Dunkelmodus und enthält keine Netzwerkberechtigung.
 
 Die APK unter app/build/outputs/apk/debug ist für Entwicklung und Tests signiert. Die AAB-Datei unter app/build/outputs/bundle/debug ist kein veröffentlichungsfertiger Release. Installation auf dem Polestar und Zugriff auf reale Signale bleiben zu prüfen.
 

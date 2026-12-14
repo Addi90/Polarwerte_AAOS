@@ -8,18 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.*
+import androidx.activity.SystemBarStyle
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.*
 import java.util.concurrent.Executors
@@ -28,7 +18,7 @@ class MainActivity : ComponentActivity() {
     private val reader by lazy { CarReader(applicationContext) }
     private val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val probe by lazy { BleProbe(applicationContext) }
-    private var page by mutableIntStateOf(0)
+    private var page by mutableStateOf(DashboardPage.OVERVIEW)
     private var demo by mutableStateOf(false)
     private var rows by mutableStateOf(emptyList<Row>())
     private var status by mutableStateOf("Verbindung wird aufgebaut …")
@@ -39,21 +29,25 @@ class MainActivity : ComponentActivity() {
         monitor()
     }
     private val bleRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (hasBleAccess() && started && page == 2) probe.start()
-        else probe.stop("Berechtigung fehlt. Bitte Bluetooth-Zugriff erlauben.")
+        if (!hasBleAccess()) probe.stop("Berechtigung fehlt. Bitte Bluetooth-Zugriff erlauben.")
+        else if (started && !demo && page == DashboardPage.MENU) probe.start()
     }
     private fun hasBleAccess() = blePermissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         demo = savedInstanceState?.getBoolean("demo") ?: false
-        page = savedInstanceState?.getInt("page") ?: 0
+        page = DashboardPage.entries.firstOrNull { it.name == savedInstanceState?.getString("dashboardPage") }
+            ?: DashboardPage.OVERVIEW
         setContent {
             PolarTheme {
-                Explorer(page, demo, rows, status, result, probe,
-                    onPage = { if (page == 2) probe.stop(); page = it; result = "" },
-                    toggleDemo = { demo = !demo; rows = emptyList(); result = ""; monitor() },
+                Dashboard(page, demo, rows, status, result, probe,
+                    onPage = { page = it },
+                    toggleDemo = { probe.stop(); demo = !demo; rows = emptyList(); result = ""; monitor() },
                     requestCar = { carRequest.launch(carPermissions.toTypedArray()) },
                     scan = { if (hasBleAccess()) probe.start() else bleRequest.launch(blePermissions.toTypedArray()) },
                     save = ::save)
@@ -63,7 +57,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("demo",demo)
-        outState.putInt("page",page)
+        outState.putString("dashboardPage",page.name)
         super.onSaveInstanceState(outState)
     }
 
@@ -128,127 +122,6 @@ class MainActivity : ComponentActivity() {
                     "Gespeichert in Downloads · $file"
                 }.getOrElse { "Lokaler Export fehlgeschlagen. Speicher prüfen." }
             }
-        }
-    }
-}
-
-@Composable
-internal fun PolarTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val colors = if (dark) darkColorScheme(background=Color(0xff1a1a1a), surface=Color(0xff2b2b2b),
-        onSurface=Color.White, onBackground=Color.White, onSurfaceVariant=Color(0xffbbbbbb))
-        else lightColorScheme(background=Color.White,surface=Color(0xffefefef),
-            onSurface=Color.Black,onBackground=Color.Black,onSurfaceVariant=Color(0xff666666))
-    MaterialTheme(colorScheme = colors, content = content)
-}
-
-private val orange = Color(0xffff7500)
-private val ink @Composable get() = MaterialTheme.colorScheme.onBackground
-private val muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-
-@Composable
-private fun Action(label: String, click: () -> Unit) {
-    Row(Modifier.clickable(onClick=click).heightIn(min=76.dp).padding(horizontal=12.dp),
-        verticalAlignment=Alignment.CenterVertically) {
-        Text(label, fontSize=20.sp,color=ink)
-        Text("  →",fontSize=24.sp,color=ink)
-    }
-}
-
-@Composable
-internal fun Explorer(page: Int, demo: Boolean, rows: List<Row>, status: String, result: String, probe: BleProbe,
-                     onPage: (Int)->Unit, toggleDemo: ()->Unit, requestCar: ()->Unit,
-                     scan: ()->Unit, save: (Boolean)->Unit) {
-    val columns = if (LocalConfiguration.current.screenWidthDp >= 660 && LocalConfiguration.current.fontScale <= 1.3f) 2 else 1
-    val ok = rows.count { it.state == State.OK }
-    val missing = rows.count { it.state == State.DENIED }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        .windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal=28.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.signal),contentDescription=null,modifier=Modifier.size(44.dp))
-            Spacer(Modifier.width(12.dp))
-            Text("Polarwerte",color=ink,fontSize=30.sp,letterSpacing=(-1).sp,modifier=Modifier.weight(1f))
-            Action(if (demo) "Zum Fahrzeug" else "Demo starten",toggleDemo)
-        }
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).background(if (demo || ok > 0) orange else muted))
-            Text(if (demo) "Demo · simulierte Werte" else status, color=muted,fontSize=18.sp,
-                modifier=Modifier.padding(start=12.dp))
-        }
-        Row(Modifier.padding(vertical=12.dp)) {
-            listOf("Signale","Explorer","BLE","Export").forEachIndexed { index, name ->
-                Column(Modifier.weight(1f).clickable { onPage(index) },horizontalAlignment=Alignment.CenterHorizontally) {
-                    Box(Modifier.heightIn(min=76.dp),contentAlignment=Alignment.Center) {
-                        Text(name,color=if (index==page) ink else muted,fontSize=20.sp)
-                    }
-                    Box(Modifier.fillMaxWidth().height(3.dp).background(if(index==page) orange else muted.copy(alpha=.25f)))
-                }
-            }
-        }
-        key(page,demo) {
-            LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp),
-                contentPadding=PaddingValues(bottom=32.dp)) {
-                if (page < 2) {
-                    item {
-                        Text(if(page==0) "Fahrzeugdaten" else "Eigenschaften",color=ink,fontSize=36.sp,letterSpacing=(-1).sp)
-                        Text("$ok Messwerte · $missing ohne Freigabe · ${rows.count { it.state == State.META }} nur Metadaten",
-                            color=muted,fontSize=18.sp,modifier=Modifier.padding(vertical=10.dp))
-                        if (!demo && (missing>0 || rows.isEmpty())) Action("Zugriff anfragen",requestCar)
-                        if (page==1) Text("Nicht sichtbar bedeutet, dass Android diese Eigenschaft der App derzeit nicht meldet. Zeitangaben in UTC.",
-                            color=muted,fontSize=18.sp)
-                    }
-                    if (page == 1) {
-                        items(rows,key={it.key}) { Reading(it,true) }
-                    } else {
-                        items(rows.filter { it.name in signals }.chunked(columns)) { pair ->
-                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                pair.forEach { row ->
-                                    Box(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
-                                        Reading(row,false)
-                                    }
-                                }
-                                if (pair.size < columns) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                } else if (page == 2) {
-                    item {
-                        Text("Bluetooth LE",color=ink,fontSize=36.sp)
-                        Text("Echter Verbindungstest, auch im Demomodus. Nur den eigenen Adapter auswählen. Es werden keine OBD-Befehle gesendet.",
-                            color=muted,fontSize=18.sp,modifier=Modifier.padding(vertical=12.dp))
-                        Text(probe.status,color=ink,fontSize=22.sp)
-                        Action("Geräte suchen",scan)
-                        Action("Test beenden") { probe.stop() }
-                    }
-                    itemsIndexed(probe.devices) { index, device ->
-                        Action("${index+1} · ${device.first} prüfen") { probe.connect(device.second) }
-                    }
-                } else {
-                    item {
-                        Text("Momentaufnahme",color=ink,fontSize=36.sp)
-                        Text("Speichert nur die ausgewählten Fahrzeugsignale und ihren Status lokal in Downloads. Ohne VIN, Standort, Bluetooth-Geräte oder herstellerspezifische Daten.",
-                            color=muted,fontSize=19.sp,modifier=Modifier.padding(vertical=16.dp))
-                        if (rows.isNotEmpty()) {
-                            Action("JSON speichern") { save(true) }
-                            Action("CSV speichern") { save(false) }
-                        } else Text("Noch keine Signale.",color=ink)
-                        Text(result,color=ink,fontSize=18.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Reading(row: Row, detail: Boolean) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
-        Text(row.title,color=muted,fontSize=18.sp)
-        Text(row.value.ifEmpty { row.state.label },fontSize=if(row.value.isEmpty()) 20.sp else 32.sp,color=ink)
-        if (detail) {
-            Text("${row.name} · ${row.hex}",color=muted,fontSize=16.sp)
-            Text("Bereich ${row.area ?: "—"} · ${row.type} · ${row.rate}",color=muted,fontSize=16.sp)
-            if (row.time.isNotEmpty()) Text(row.time,color=muted,fontSize=16.sp)
         }
     }
 }
