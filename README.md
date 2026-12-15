@@ -1,18 +1,23 @@
-# Polarwerte 0.7 für Android Automotive OS
+# Polarwerte für Android Automotive OS
 
-Native Test-App in Kotlin und Jetpack Compose für das geparkte Fahrzeug. Sie nutzt den Dienst android.car und erfordert Android Automotive ab API 29. Sie läuft unabhängig von der iPhone-App. Es gibt keine Freigabe für die Nutzung während der Fahrt.
+Polarwerte ist eine native Diagnose-App für den Polestar 2. Sie zeigt Akku-, Lade- und Antriebsdaten im geparkten Fahrzeug. Die App kombiniert verfügbare Signale aus Android Automotive mit Messwerten eines Bluetooth-LE-OBD2-Adapters. Der Demo-Modus funktioniert ohne Fahrzeug und Adapter.
 
-## Auf diesem Mac
+## Demo
 
-Im Terminal in den Ordner Android wechseln. Der Starter verwendet das lokale SDK unter ~/Library/Android/sdk sowie Corretto 17 unter ~/Library/Android. Die übrigen Projekte und die globale Java-Konfiguration bleiben unverändert.
+Unter **Menü → Verbindung → Demo starten** werden simulierte Messwerte angezeigt.
 
-- `./dev` führt Tests, Lint, APK- und Bundle-Build aus.
-- `./dev studio` öffnet das Projekt in Android Studio unter ~/Applications. Falls beim ersten Start gefragt wird, das vorhandene SDK und als Gradle-JDK den Ordner ~/Library/Android/amazon-corretto-17.jdk/Contents/Home auswählen.
-- `./dev emulator` startet das Profil Polarwerte_AAOS (Google Automotive, ARM64, API 33, Hochformat).
-- `./dev install` installiert und öffnet die App auf einem laufenden einzelnen Emulator.
-- Auf anderen Rechnern das Verzeichnis Android in Android Studio öffnen. JDK 17, Android SDK 35 und Build Tools 35.0.0 verwenden. Den Build mit `./gradlew testDebugUnitTest lintDebug assembleDebug bundleDebug` ausführen.
+| Übersicht | Zellspannungen | Akkutemperaturen |
+| --- | --- | --- |
+| ![Übersicht mit Ladebereitschaft und Leistungsverlauf](docs/screenshots/overview.png) | ![Zellspannungen mit hervorgehobenen Extremwerten und Spreizung](docs/screenshots/battery-voltage.png) | ![Temperaturkarte mit Sensorgruppen und Temperaturspanne](docs/screenshots/battery-temperature.png) |
 
-In Android Studio das Gerät **Polarwerte AAOS** wählen und **Run** drücken. Installation und Start wurden mit diesem Profil und Software-Grafik geprüft. Beim ersten Start waren fünf simulierte Messwerte ohne zusätzliche Freigabe sichtbar. Das Google-Profil dient als Ersatz für das nur als x86_64 angebotene Polestar-Image. Die UI-Tests laufen mit Robolectric unter API 33. Das Vorschaubild entsteht unter app/build/reports/testDebugUnitTest/portrait.png.
+## Lokal bauen und starten
+
+Der Stand im Repository ist Version **0.7**. Die App ist in Kotlin mit Jetpack Compose geschrieben und benötigt Android Automotive OS ab API 29. Zum Bauen sind JDK 17, Android SDK 35 und Build Tools 35.0.0 erforderlich.
+
+1. Das Repository in Android Studio öffnen. Als Ziel ein Automotive-AVD wählen und **Run** drücken.
+2. Alternativ `./gradlew testDebugUnitTest lintDebug assembleDebug` im Repository ausführen. Die Debug-APK liegt unter `app/build/outputs/apk/debug/`.
+
+Auf dem eingerichteten Mac startet `./dev emulator` das Profil `Polarwerte_AAOS`. Mit `./dev install` lässt sich die App auf dem laufenden Emulator installieren und öffnen. `./dev` baut zusätzlich ein Debug-Bundle. Der Robolectric-Test `RenderTest` schreibt die Übersicht nach `app/build/reports/testDebugUnitTest/portrait.png`.
 
 ## Prüfen im Fahrzeug
 
@@ -24,6 +29,8 @@ In Android Studio das Gerät **Polarwerte AAOS** wählen und **Run** drücken. I
 
 Die APK unter app/build/outputs/apk/debug ist für Entwicklung und Tests signiert. Die AAB-Datei unter app/build/outputs/bundle/debug ist kein veröffentlichungsfertiger Release. Installation auf dem Polestar und Zugriff auf reale Signale bleiben zu prüfen.
 
-## Google Play
+## Weitere Dokumentation
 
-[Interner Automotive-Test und signierte Builds](PLAY.md)
+- [Interner Google-Play-Test und signierte Builds](PLAY.md)
+- [Prüfplan für den Polestar 2](docs/vehicle-validation.md)
+- [Polarwerte für iPhone, iPad und Mac](https://github.com/Addi90/Polarwerte)
