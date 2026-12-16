@@ -21,6 +21,17 @@ val signals = listOf(
     Signal("IGNITION_STATE","Zündung","","POWERTRAIN",4)
 ).associateBy { it.name }
 
+internal fun compact(value: Double, unit: String): String {
+    val digits = when (unit) {
+        "km", "km/h", "min" -> 0
+        "V", "kW", "kWh" -> if (kotlin.math.abs(value) < 20) 2 else 1
+        else -> 1
+    }
+    val number = String.format(Locale.GERMANY, "%.${digits}f", value)
+    val label = if (digits == 0) number else number.trimEnd('0').trimEnd(',')
+    return "${if (label == "-0") "0" else label} $unit".trim()
+}
+
 fun Signal.format(raw: Any): String {
     if (raw is Boolean) return if (raw) "Verbunden" else "Getrennt"
     if (raw !is Number || !raw.toDouble().isFinite()) return "—"
@@ -35,7 +46,7 @@ enum class State(val label: String) {
 }
 
 data class Row(val name: String, val id: Int?, val area: Int?, val type: String, val rate: String,
-               val state: State, val value: String = "", val time: String = "") {
+               val state: State, val value: String = "", val time: String = "", val numeric: Double? = null, val sampledMs: Long = 0L) {
     val title get() = signals[name]?.title ?: name
     val key get() = "$name/$id/$area"
     val hex get() = id?.let { "0x%08X".format(it) } ?: "—"
@@ -48,7 +59,7 @@ fun demoRows(tick: Int): List<Row> = signals.values.map { signal ->
         else -> signal.example
     }
     Row(signal.name,null,0,signal.example.javaClass.simpleName,"Demo · 1 Hz", State.OK,
-        signal.format(raw),Instant.now().toString())
+        signal.format(raw),Instant.now().toString(), (raw as? Number)?.toDouble()?.times(signal.factor))
 }
 
 // An explicit allowlist keeps identifiers, vendor payloads and BLE addresses out of files.

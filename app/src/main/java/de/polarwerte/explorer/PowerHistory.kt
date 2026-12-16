@@ -91,11 +91,11 @@ internal fun PowerHistory(history: List<PowerSample>, demo: Boolean, plotHeight:
         }
 
         Row(Modifier.fillMaxWidth().height(plotHeight), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.width(64.dp).fillMaxHeight(), horizontalAlignment = Alignment.End,
+            Column(Modifier.width(82.dp).fillMaxHeight(), horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.SpaceBetween) {
-                Text("+${scale.toInt()} kW", color = muted, fontSize = 12.sp)
-                Text("0", color = muted, fontSize = 12.sp)
-                Text("−${scale.toInt()} kW", color = muted, fontSize = 12.sp)
+                Text("+${scale.toInt()} kW", color = muted, fontSize = 15.sp)
+                Text("0", color = muted, fontSize = 15.sp)
+                Text("−${scale.toInt()} kW", color = muted, fontSize = 15.sp)
             }
             Box(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.background)) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -111,7 +111,7 @@ internal fun PowerHistory(history: List<PowerSample>, demo: Boolean, plotHeight:
                         val x = edge + step * width / 4
                         drawLine(border.copy(alpha = 0.42f), Offset(x, edge), Offset(x, size.height - edge), 1.dp.toPx())
                     }
-                    val barWidth = (width * (3000f / duration)).coerceIn(2.dp.toPx(), 15.dp.toPx()).coerceAtMost(width)
+                    val barWidth = (width * (1100f / duration)).coerceIn(2.dp.toPx(), 15.dp.toPx()).coerceAtMost(width)
                     for (sample in points) {
                         val progress = (sample.timestampMs - (end - duration)).toFloat() / duration
                         val x = (edge + progress * width - barWidth / 2).coerceIn(0f, size.width - barWidth)
@@ -126,15 +126,15 @@ internal fun PowerHistory(history: List<PowerSample>, demo: Boolean, plotHeight:
                     }
                 }
                 if (points.isEmpty()) {
-                    Text("Warte auf Akkuleistung vom OBD2-Adapter.", Modifier.align(Alignment.Center)
+                    Text("Warte auf Akkuleistung.", Modifier.align(Alignment.Center)
                         .padding(14.dp).background(MaterialTheme.colorScheme.background),
                         color = muted, fontSize = 16.sp, lineHeight = 21.sp)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 74.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("vor $minutes min", color = muted, fontSize = 14.sp)
-            Text("jetzt", color = muted, fontSize = 14.sp)
+        Row(Modifier.fillMaxWidth().padding(start = 92.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("vor $minutes min", color = muted, fontSize = 16.sp)
+            Text("jetzt", color = muted, fontSize = 16.sp)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val draw = points.maxOfOrNull { it.kilowatts }?.takeIf { it > 0 }
@@ -150,7 +150,7 @@ private fun PowerPeak(label: String, power: Double?, tint: Color, modifier: Modi
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(9.dp).background(tint))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, color = muted, fontSize = 14.sp)
+            Text(label, color = muted, fontSize = 16.sp)
             Text(power?.let { Measurement("", it, "kW").display() } ?: "—", color = ink,
                 fontSize = 20.sp, lineHeight = 24.sp)
         }

@@ -10,6 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -96,14 +99,14 @@ internal fun BatteryMapLink(open: () -> Unit) {
             Text("Batteriekarte", color = ink, fontSize = 25.sp, lineHeight = 29.sp)
             Text("Zellspannungen und Temperaturen", color = muted, fontSize = 16.sp, lineHeight = 20.sp)
         }
-        Text("→", color = orange, fontSize = 28.sp)
+        Icon(painterResource(R.drawable.arrow), null, Modifier.size(30.dp), orange)
     }
 }
 
 @Composable
 internal fun BatteryMapPage(demo: Boolean, probe: BleProbe, back: () -> Unit, connect: () -> Unit) {
     BackHandler(onBack = back)
-    LaunchedEffect(demo, probe.ready) {
+    LaunchedEffect(demo, probe.ready, probe.mapGeneration) {
         if (!demo && probe.ready) probe.requestModules()
     }
     DisposableEffect(probe) {
@@ -121,84 +124,71 @@ internal fun BatteryMapPage(demo: Boolean, probe: BleProbe, back: () -> Unit, co
         .windowInsetsPadding(WindowInsets.safeDrawing)) {
         val pad = if (maxWidth >= 650.dp) 28.dp else 16.dp
         val desiredColumns = if (maxWidth > maxHeight && maxWidth >= 820.dp) 9 else 3
-        val minGroupWidth = 118.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val minGroupWidth = 170.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val gridWidth = maxWidth - pad * 2 - 24.dp
         val columns = ((gridWidth + 6.dp) / (minGroupWidth + 6.dp)).toInt().coerceIn(1, desiredColumns)
         val rows = (MODULE_GROUPS + columns - 1) / columns
         val rowHeight = ((maxHeight - 616.dp - 9.dp * (rows - 1)) / rows).coerceIn(49.dp, 104.dp)
 
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = pad),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = back, modifier = Modifier.heightIn(min = 50.dp)) {
-                    Text("‹  Batterie", fontSize = 17.sp)
-                }
-                if (!demo && probe.ready && !probe.moduleRequest) {
-                    TextButton(onClick = probe::requestModules, modifier = Modifier.heightIn(min = 50.dp)) {
-                        Text("Neu messen", fontSize = 17.sp)
-                    }
-                }
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().background(Color.Black).padding(horizontal = 16.dp).heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically) {
+                SymbolButton(R.drawable.back, "Batterie", orange, back)
+                HeaderTitle("Batteriekarte")
+                if (!demo && probe.ready && !probe.moduleRequest)
+                    SymbolButton(R.drawable.refresh, "Neu messen", ink, probe::requestModules)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Batteriekarte", color = ink, fontSize = 42.sp, lineHeight = 48.sp, letterSpacing = (-1).sp)
+            HorizontalDivider(thickness = 2.dp, color = orange)
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                .padding(horizontal = pad).padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(when {
                     demo -> "Demo · simulierte Werte"
                     probe.moduleRequest && readings.completedQueries == 0 -> "Messung angefordert · warte auf Adapter"
                     probe.moduleRequest -> "Messung läuft · ${readings.completedQueries} / $MODULE_QUERIES Abfragen"
                     probe.scanned.isNotBlank() -> "Messung abgeschlossen · ${probe.scanned}"
                     else -> probe.status
-                }, color = muted, fontSize = 15.sp, lineHeight = 20.sp)
-            }
-            if (!demo && probe.moduleRequest) {
-                LinearProgressIndicator(progress = { readings.completedQueries.toFloat() / MODULE_QUERIES },
-                    modifier = Modifier.fillMaxWidth().height(4.dp), color = orange, trackColor = border)
-            }
-            if (!demo && !probe.ready && !probe.active) {
-                TextButton(onClick = connect, modifier = Modifier.heightIn(min = 49.dp)) {
-                    Text("OBD2 verbinden →", fontSize = 17.sp)
+                }, color = muted, fontSize = 17.sp, lineHeight = 21.sp)
+                if (!demo && probe.moduleRequest) {
+                    LinearProgressIndicator(progress = { readings.completedQueries.toFloat() / MODULE_QUERIES },
+                        modifier = Modifier.fillMaxWidth().height(4.dp), color = orange, trackColor = border)
                 }
-            }
-            LayerSelector(layer) { layer = it; selection = -1 }
-            RangeSummary(layer, range) { selection = it / layer.groupSize }
-
-            val groupValues = List(layer.groupSize) { values.getOrNull(selectedGroup * layer.groupSize + it) }
-            GroupReading(selectedGroup, layer, groupValues, range)
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(1.dp, border)
-                .padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                MapLegend(layer)
-                for (groups in (0 until MODULE_GROUPS).chunked(columns)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (group in groups) {
-                            BatteryGroup(
-                                Modifier.weight(1f).height(rowHeight), group, layer,
-                                List(layer.groupSize) { values.getOrNull(group * layer.groupSize + it) },
-                                selected = selectedGroup == group, range = range,
-                                select = { selection = group }
-                            )
-                        }
-                        if (groups.size < columns) Spacer(Modifier.weight((columns - groups.size).toFloat()))
+                if (!demo && !probe.ready && !probe.active) {
+                    TextButton(onClick = connect, modifier = Modifier.heightIn(min = 49.dp)) {
+                        Text("OBD2 verbinden →", fontSize = 17.sp)
                     }
                 }
+                LayerSelector(layer) { layer = it; selection = -1 }
+                RangeSummary(layer, range) { selection = it / layer.groupSize }
+
+                val groupValues = List(layer.groupSize) { values.getOrNull(selectedGroup * layer.groupSize + it) }
+                GroupReading(selectedGroup, layer, groupValues, range)
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(1.dp, border)
+                    .padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    MapLegend(layer)
+                    for (groups in (0 until MODULE_GROUPS).chunked(columns)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (group in groups) {
+                                BatteryGroup(
+                                    Modifier.weight(1f).height(rowHeight), group, layer,
+                                    List(layer.groupSize) { values.getOrNull(group * layer.groupSize + it) },
+                                    selected = selectedGroup == group, range = range,
+                                    select = { selection = group }
+                                )
+                            }
+                            if (groups.size < columns) Spacer(Modifier.weight((columns - groups.size).toFloat()))
+                        }
+                    }
+                }
+                Text("Diagnosereihenfolge, Positionen im Akku unbekannt. Farben relativ zur Messung. Grau bedeutet »keine Daten«.",
+                    color = muted, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 20.dp))
             }
-            Text("Diagnosereihenfolge, Positionen im Akku unbekannt. Farben relativ zur Messung. Grau bedeutet »keine Daten«.",
-                color = muted, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 20.dp))
         }
     }
 }
 
 @Composable
 private fun LayerSelector(layer: BatteryLayer, choose: (BatteryLayer) -> Unit) {
-    Row(Modifier.fillMaxWidth().selectableGroup().background(MaterialTheme.colorScheme.surface)) {
-        BatteryLayer.entries.forEach { option ->
-            val selected = option == layer
-            Column(Modifier.weight(1f).selectable(selected, role = Role.Tab) { choose(option) }) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
-                    Text(option.title, color = if (selected) ink else muted, fontSize = 18.sp)
-                }
-                Box(Modifier.fillMaxWidth().height(3.dp).background(if (selected) orange else border))
-            }
-        }
+    Tabs(BatteryLayer.entries.map { it.title }, layer.ordinal, listOf(R.drawable.battery, R.drawable.temp)) {
+        choose(BatteryLayer.entries[it])
     }
 }
 
@@ -211,7 +201,7 @@ private fun RangeSummary(layer: BatteryLayer, range: BatteryRange?, select: (Int
             Text(displayReading(range?.spread, layer), color = ink, fontSize = 34.sp, lineHeight = 39.sp,
                 letterSpacing = (-0.8).sp)
             Text("${range?.count ?: 0} / ${MODULE_GROUPS * layer.groupSize} gültig", color = muted,
-                fontSize = 13.sp, lineHeight = 18.sp)
+                fontSize = 16.sp, lineHeight = 18.sp)
         }
         Extreme(Modifier.weight(1f).fillMaxHeight(), "Minimum", range?.lowIndex, range?.low, layer, lowTint, select)
         Extreme(Modifier.weight(1f).fillMaxHeight(), "Maximum", range?.highIndex, range?.high, layer, highTint, select)
@@ -229,7 +219,7 @@ private fun Extreme(
         Box(Modifier.size(width = 20.dp, height = 3.dp).background(color))
         Text(title, color = muted, fontSize = 14.sp, lineHeight = 18.sp)
         Text(displayReading(value, layer), color = color, fontSize = 22.sp, lineHeight = 27.sp)
-        if (index != null) Text("${layer.item} ${index + 1}", color = muted, fontSize = 13.sp, lineHeight = 18.sp)
+        if (index != null) Text("${layer.item} ${index + 1}", color = muted, fontSize = 16.sp, lineHeight = 18.sp)
     }
 }
 
@@ -244,7 +234,7 @@ private fun GroupReading(group: Int, layer: BatteryLayer, values: List<Double?>,
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Box(Modifier.size(width = 15.dp, height = 3.dp).background(tint(value, range)))
                     Text("${layer.item} ${group * layer.groupSize + index + 1}", color = muted,
-                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(displayReading(value, layer), color = ink, fontSize = 16.sp, lineHeight = 20.sp)
                 }
             }
@@ -296,8 +286,8 @@ private fun BatteryGroup(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text((group + 1).toString().padStart(2, '0'), color = if (selected) ink else muted,
-                fontSize = 11.sp, lineHeight = 14.sp)
-            Text(rangeLabel, Modifier.weight(1f), color = muted, fontSize = 11.sp, lineHeight = 14.sp,
+                fontSize = 14.sp, lineHeight = 18.sp)
+            Text(rangeLabel, Modifier.weight(1f), color = muted, fontSize = 14.sp, lineHeight = 18.sp,
                 textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Canvas(Modifier.fillMaxWidth().weight(1f)) {

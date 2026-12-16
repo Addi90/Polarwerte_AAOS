@@ -121,8 +121,47 @@ private val specs = listOf(
     ReadingSpec("Kilometerstand","km",0x61BB,3,0..3000000,Ecu.DIM)
 )
 
-internal data class Measurement(val name:String, val value:Double?, val unit:String) {
-    fun display() = value?.let { "%.2f".format(Locale.GERMANY,it).removeSuffix(",00")+" "+unit } ?: "—"
+internal data class Measurement(val name:String, val value:Double?, val unit:String, val sampledMs:Long = 0L) {
+    fun display() = value?.let { compact(it, unit) } ?: "—"
+    fun stale(now:Long) = sampledMs > 0 && value != null && now - sampledMs > maxOf(10_000L, interval(name)*3)
+
+}
+
+internal fun interval(name: String): Long = when (name) {
+    "HV-Spannung", "HV-Strom", HV_POWER_NAME, "Geschwindigkeit" -> 1500L
+    "DC-Spannung", "DC-Strom", "DC-Leistung" -> 2000L
+    "HV-Ladestand", "Tacho-Ladestand", ObdLabel.CHARGE_LIMIT, ObdLabel.DISCHARGE_LIMIT -> 5000L
+    "Gesundheit (SoH)" -> 86_400_000L
+    "Kilometerstand" -> 60_000L
+    else -> if (name.startsWith("12 V") || name == "Adapter") 30_000L else 10_000L
+}
+
+// Query pairs together. Rotate slower ECUs so a slow adapter cannot starve them.
+internal class PollPlan {
+    private val due = mutableMapOf<String, Long>()
+    private val groups = specs.distinctBy { it.name }.groupBy { it.ecu }.values.toList()
+    private var cursor = 0
+    fun next(now: Long, background: Boolean): Set<String> {
+        val batch = mutableSetOf<String>()
+        fun add(name: String) {
+            if ((due[name] ?: 0L) <= now) {
+                batch += name
+                due[name] = if (name == "Gesundheit (SoH)") Long.MAX_VALUE
+                    else now + maxOf(interval(name), if (background) 5000L else 0L)
+            }
+        }
+        add("HV-Spannung")
+        add("HV-Strom")
+        add("Adapter")
+        for (i in groups.indices) {
+            val group = groups[cursor]
+            cursor = (cursor + 1) % groups.size
+            val before = batch.size
+            group.forEach { add(it.name) }
+            if (batch.size > before) break
+        }
+        return batch
+    }
 }
 
 internal class ObdSession(private val ask:suspend (String)->String) {
@@ -145,27 +184,29 @@ internal class ObdSession(private val ask:suspend (String)->String) {
     }
     private suspend fun read(did:Int) = ask("22%04X".format(Locale.ROOT,did))
 
-    suspend fun snapshot(progress:(Int,Int)->Unit): List<Measurement> {
+    suspend fun snapshot(names: Set<String>? = null, clock: () -> Long = { 0L }, progress:(Int,Int)->Unit): List<Measurement> {
         val result = mutableListOf<Measurement>()
-        val groups = specs.groupBy { it.name }
+        val groups = specs.filter { names == null || it.name in names }.groupBy { it.name }
         for ((name,choices) in groups) {
             progress(result.size+1,groups.size)
             select(choices.first().ecu)
             val value = choices.firstNotNullOfOrNull { it.decode(read(it.did)) }
-            result += Measurement(name,value,choices.first().unit)
+            result += Measurement(name,value,choices.first().unit,clock())
         }
         for (prefix in listOf("HV","DC")) {
-            val volts = result.first { it.name=="$prefix-Spannung" }.value
-            val amps = result.first { it.name=="$prefix-Strom" }.value
+            val volts = result.firstOrNull { it.name=="$prefix-Spannung" }?.value
+            val current = result.firstOrNull { it.name=="$prefix-Strom" } ?: continue
+            val amps = current.value
             val power = if (volts!=null && amps!=null) volts*amps/1000 else null
-            result.add(result.indexOfFirst { it.name=="$prefix-Strom" }+1,Measurement("$prefix-Leistung",power,"kW"))
+            result.add(result.indexOfFirst { it.name=="$prefix-Strom" }+1,Measurement("$prefix-Leistung",power,"kW",current.sampledMs))
         }
+        if (names != null && "Adapter" !in names) return result
         val supply = ask("ATRV").lineSequence().map { it.trim().uppercase() }.filter { it.endsWith("V") }
             .mapNotNull { it.dropLast(1).trim().toDoubleOrNull() }.firstOrNull { it in 5.0..20.0 }
-        return result + Measurement("Adapter",supply,"V")
+        return result + Measurement("Adapter",supply,"V",clock())
     }
 
-    suspend fun readModules(shouldContinue: () -> Boolean, onRead: (ModuleReadings) -> Unit) {
+    suspend fun readModules(shouldContinue: () -> Boolean, between: suspend () -> Unit = {}, onRead: (ModuleReadings) -> Unit) {
         if (!shouldContinue()) return
         select(Ecu.HV)
         val cells = mutableListOf<Double?>()
@@ -173,6 +214,9 @@ internal class ObdSession(private val ask:suspend (String)->String) {
         val ids = (0x4B10..0x4B2A) + (0x4996..0x499A) + (0x4A30..0x4A45)
         for (did in ids) {
             if (!shouldContinue()) return
+            between()
+            if (!shouldContinue()) return
+            select(Ecu.HV)
             val voltage = did >= 0x4B10
             val size = if (voltage) 8 else 4
             val bytes = payload(read(did), Ecu.HV, did, setOf(size))
@@ -180,6 +224,7 @@ internal class ObdSession(private val ask:suspend (String)->String) {
             for (i in 0 until size step 2) {
                 val raw = bytes?.let { it[i] * 256 + it[i + 1] }
                 if (voltage) cells += raw?.takeIf { it in 1500..5000 }?.toDouble()
+                // Polarwerte iOS also treats 0x02BC as unavailable. Verify at freezing point on hardware.
                 else sensors += raw?.takeIf { it != 700 && it in 200..1700 }?.let { (it - 700) / 10.0 }
             }
             onRead(ModuleReadings(cells.toList(), sensors.toList()))

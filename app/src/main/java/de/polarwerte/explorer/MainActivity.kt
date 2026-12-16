@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
     private val reader by lazy { CarReader(applicationContext) }
     private val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val probe by lazy { BleProbe(applicationContext) }
+    private val probe by lazy { (application as PolarApp).probe }
     private var page by mutableStateOf(DashboardPage.OVERVIEW)
     private var demo by mutableStateOf(false)
     private var rows by mutableStateOf(emptyList<Row>())
@@ -26,10 +26,11 @@ class MainActivity : ComponentActivity() {
     private var poll: Job? = null
     private var started = false
     private val carRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        worker.executor.execute { reader.invalidate() }
         monitor()
     }
     private val bleRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (!hasBleAccess()) probe.stop("Berechtigung fehlt. Bitte Bluetooth-Zugriff erlauben.")
+        if (!hasBleAccess()) probe.disconnect("Berechtigung fehlt. Bitte Bluetooth-Zugriff erlauben.")
         else if (started && !demo && page == DashboardPage.MENU) probe.start()
     }
     private fun hasBleAccess() = blePermissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
@@ -47,12 +48,19 @@ class MainActivity : ComponentActivity() {
             PolarTheme {
                 Dashboard(page, demo, rows, status, result, probe,
                     onPage = { page = it },
-                    toggleDemo = { probe.stop(); demo = !demo; rows = emptyList(); result = ""; monitor() },
+                    toggleDemo = { probe.disconnect(); demo = !demo; rows = emptyList(); result = ""; monitor() },
                     requestCar = { carRequest.launch(carPermissions.toTypedArray()) },
-                    scan = { if (hasBleAccess()) probe.start() else bleRequest.launch(blePermissions.toTypedArray()) },
+                    scan = ::scan,
                     save = ::save)
             }
         }
+    }
+
+    private fun scan() {
+        val permissions = blePermissions.toMutableList()
+        if (android.os.Build.VERSION.SDK_INT >= 33) permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
+        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) probe.start() else bleRequest.launch(missing.toTypedArray())
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -61,12 +69,18 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    override fun onStart() { super.onStart(); started = true; monitor() }
+    override fun onStart() {
+        super.onStart()
+        started = true
+        probe.show()
+        if (!demo) probe.resumeSession()
+        monitor()
+    }
     override fun onStop() {
         started = false
         poll?.cancel()
         worker.executor.execute { reader.close() }
-        probe.stop()
+        probe.hide()
         rows = emptyList()
         super.onStop()
     }
@@ -82,6 +96,7 @@ class MainActivity : ComponentActivity() {
             while (isActive) {
                 try {
                     rows = if (simulated) demoRows(tick++) else withContext(worker) { reader.snapshot() }
+                    if (!simulated) probe.recordFallback(rows)
                     status = if (simulated) "Demo · simulierte Werte" else "Fahrzeug · Android Automotive"
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {

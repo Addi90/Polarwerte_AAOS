@@ -1,5 +1,7 @@
 package de.polarwerte.explorer
 
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -31,8 +33,8 @@ private enum class MenuPage(val title: String) {
     CONNECTION("Verbindung"), DIAGNOSTICS("Diagnose"), EXPORT("Export")
 }
 
-internal val orange = Color(0xffff7500)
-internal val border = Color(0xff4a4a4a)
+internal val orange = Color(0xffff6600)
+internal val border = Color(0xff606060)
 internal val chargingBlue = Color(0xff82b6dc)
 internal const val DEMO_HV_POWER = -92.4
 internal val ink @Composable get() = MaterialTheme.colorScheme.onBackground
@@ -42,10 +44,10 @@ internal val muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVarian
 internal fun PolarTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = orange, onPrimary = Color(0xff191919),
-            background = Color(0xff191919), surface = Color(0xff252525),
-            onSurface = Color(0xfff5f4f2), onBackground = Color(0xfff5f4f2),
-            onSurfaceVariant = Color(0xffbdbbb8)
+            primary = orange, onPrimary = Color(0xff1b1b1b),
+            background = Color(0xff1b1b1b), surface = Color(0xff242424),
+            onSurface = Color(0xfff5f5f5), onBackground = Color(0xfff5f5f5),
+            onSurfaceVariant = Color(0xffcccccc)
         ),
         content = content
     )
@@ -60,7 +62,15 @@ internal fun Dashboard(
     val wide = LocalConfiguration.current.screenWidthDp >= 650 && LocalConfiguration.current.fontScale <= 1.3f
     val columns = if (wide) 3 else 2
     val readings = if (demo) demoMeasurements else probe.readings
-    val values = DashboardValues(rows, readings)
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(demo) {
+        while (!demo) {
+            now = SystemClock.elapsedRealtime()
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    val values = DashboardValues(rows, readings, now)
+    val stale = readings.any { it.stale(now) }
     val hasObdReadings = readings.any { it.name != "Adapter" && it.value != null }
     var menu by rememberSaveable { mutableStateOf(MenuPage.CONNECTION) }
     var returnFromMenu by rememberSaveable { mutableStateOf(DashboardPage.OVERVIEW) }
@@ -76,30 +86,39 @@ internal fun Dashboard(
         return
     }
 
+    val inMenu = page == DashboardPage.MENU
+    BackHandler(enabled = inMenu) { onPage(returnFromMenu) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        .windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = if (wide) 28.dp else 16.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.signal), contentDescription = null, modifier = Modifier.size(34.dp))
-            Text("Polarwerte", Modifier.weight(1f).padding(start = 10.dp), color = ink,
-                fontSize = 25.sp, letterSpacing = (-0.75).sp)
-            TextButton(
-                onClick = { if (page == DashboardPage.MENU) onPage(returnFromMenu) else openConnection() },
-                modifier = Modifier.heightIn(min = 52.dp)
-            ) { Text(if (page == DashboardPage.MENU) "Schließen" else "Menü", fontSize = 17.sp) }
+        .windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Row(Modifier.fillMaxWidth().background(Color.Black).padding(horizontal = 16.dp).heightIn(min = 76.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (inMenu) SymbolButton(R.drawable.back, "Schließen", orange) { onPage(returnFromMenu) }
+            HeaderTitle(if (inMenu) "Menü" else "Polarwerte")
+            if (!demo) SymbolButton(R.drawable.bluetooth, when {
+                probe.ready -> "OBD2 verbunden"
+                probe.active -> "OBD2 verbindet"
+                else -> "OBD2 getrennt"
+            }, if (probe.ready) orange else if (probe.active) ink else muted) {
+                if (inMenu) menu = MenuPage.CONNECTION else openConnection()
+            }
+            if (!inMenu) SymbolButton(R.drawable.menu, "Menü", ink, ::openConnection)
         }
-        Tabs(DashboardPage.entries.take(3).map { it.title }, page.ordinal) {
+        HorizontalDivider(thickness = 2.dp, color = orange)
+        if (!inMenu) Tabs(DashboardPage.entries.take(3).map { it.title }, page.ordinal,
+            listOf(R.drawable.overview, R.drawable.battery, R.drawable.drive)) {
             onPage(DashboardPage.entries[it])
         }
         key(page, if (page == DashboardPage.MENU) menu else null) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = if (wide) 28.dp else 16.dp)) {
                 val plotHeight = (maxHeight * if (wide) 0.36f else 0.30f).coerceIn(200.dp, 540.dp)
                 LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(top = 18.dp, bottom = 32.dp)) {
                     if (page != DashboardPage.MENU) {
                         item {
-                            PageHeading(page.title, when {
+                            SourceLine(when {
                                 demo -> "Demo · simulierte Werte"
-                                hasObdReadings -> "OBD2 · ${probe.updated}"
+                                stale -> "Messwerte veraltet · letzte Abfrage ${probe.updated}"
+                                hasObdReadings -> "OBD2 · ${probe.updated}  /  Android Automotive"
                                 probe.active -> "OBD2 · ${probe.status}"
                                 else -> status
                             }, demo || hasObdReadings)
@@ -125,7 +144,7 @@ internal fun Dashboard(
                             }
                             when (menu) {
                                 MenuPage.CONNECTION -> connection(demo, probe, toggleDemo, requestCar, scan)
-                                MenuPage.DIAGNOSTICS -> diagnostics(rows, readings)
+                                MenuPage.DIAGNOSTICS -> diagnostics(rows, readings, now)
                                 MenuPage.EXPORT -> exportPanel(rows, result, save)
                             }
                         }
@@ -137,43 +156,74 @@ internal fun Dashboard(
 }
 
 @Composable
-private fun Tabs(labels: List<String>, selected: Int, select: (Int) -> Unit) {
+internal fun RowScope.HeaderTitle(title: String) {
+    Text(title, Modifier.weight(1f).padding(start = 8.dp), color = ink, fontSize = 31.sp,
+        lineHeight = 36.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.6).sp)
+}
+
+@Composable
+internal fun SymbolButton(icon: Int, label: String, tint: Color, action: () -> Unit) {
+    IconButton(onClick = action, modifier = Modifier.size(60.dp)) {
+        Icon(painterResource(icon), label, Modifier.size(32.dp), tint)
+    }
+}
+
+@Composable
+internal fun Tabs(labels: List<String>, selected: Int, icons: List<Int> = emptyList(), select: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().selectableGroup()) {
         labels.forEachIndexed { index, label ->
+            val tint = if (selected == index) orange else ink
             Column(Modifier.weight(1f).selectable(selected = selected == index, role = Role.Tab,
-                onClick = { select(index) }), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.heightIn(min = 66.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                    Text(label, color = if (selected == index) ink else muted, fontSize = 17.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Box(Modifier.fillMaxWidth().height(2.dp).background(if (selected == index) orange else border))
+                onClick = { select(index) }).heightIn(min = if (icons.isEmpty()) 64.dp else 88.dp).padding(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+                icons.getOrNull(index)?.let { Icon(painterResource(it), null, Modifier.size(32.dp), tint) }
+                Text(label, color = tint, fontSize = 19.sp, lineHeight = 23.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
 @Composable
-private fun PageHeading(title: String, source: String, highlighted: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, color = ink, fontSize = 40.sp, lineHeight = 46.sp, letterSpacing = (-1).sp)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(7.dp).background(if (highlighted) orange else muted))
-            Text(source, color = muted, fontSize = 14.sp, lineHeight = 18.sp)
-        }
+private fun SourceLine(source: String, highlighted: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(8.dp).background(if (highlighted) orange else muted))
+        Text(source, color = muted, fontSize = 17.sp, lineHeight = 22.sp)
     }
 }
 
-private data class Tile(val title: String, val value: String, val caption: String? = null)
+internal data class Tile(val title: String, val value: String, val caption: String? = null)
 
-private class DashboardValues(rows: List<Row>, readings: List<Measurement>) {
+internal class DashboardValues(rows: List<Row>, readings: List<Measurement>, private val now: Long) {
     private val properties = rows.filter { it.state == State.OK && it.value.isNotBlank() }.associateBy { it.name }
-    private val obd = readings.associateBy { it.name }
-    fun aaos(id: String): Tile = Tile(signals.getValue(id).title, properties[id]?.value?.trim() ?: "—")
+    private val obd = readings.filterNot { it.stale(now) }.associateBy { it.name }
+    private fun property(id: String) = properties[id]?.takeUnless {
+        id in listOf("PERF_VEHICLE_SPEED", "EV_BATTERY_INSTANTANEOUS_CHARGE_RATE") &&
+            it.sampledMs > 0 && now - it.sampledMs > 10_000
+    }
+    fun aaos(id: String): Tile {
+        val signal = signals.getValue(id)
+        val row = property(id)
+        return Tile(signal.title, row?.numeric?.takeIf { signal.unit.isNotEmpty() }?.let {
+            compact(it, signal.unit)
+        } ?: row?.value?.trim() ?: "—")
+    }
     fun sample(name: String): Double? = obd[name]?.value
     fun metric(name: String, title: String = name, caption: String? = null): Tile =
         Tile(title, obd[name]?.display() ?: "—", caption)
 
-    fun batteryPower(): Tile = metric(HV_POWER_NAME, "Akkuleistung", "Momentanwert · HV-Akku")
+    val power get() = sample(HV_POWER_NAME) ?: property("EV_BATTERY_INSTANTANEOUS_CHARGE_RATE")?.numeric?.unaryMinus()
+    fun batteryPower() = Tile("Akkuleistung", power?.let { compact(it,"kW") } ?: "—",
+        if (sample(HV_POWER_NAME) != null) "HV-Akku · OBD2" else if (power != null) "Android Automotive" else null)
+
+    val soc: Double? get() {
+        sample("Tacho-Ladestand")?.let { return it }
+        sample("HV-Ladestand")?.let { return it }
+        val level = property("EV_BATTERY_LEVEL")?.numeric ?: return null
+        val capacity = property("EV_CURRENT_BATTERY_CAPACITY")?.numeric ?: return null
+        return if (capacity > 0 && level in 0.0..capacity) 100 * level / capacity else null
+    }
 
     fun batteryTemperature(): Tile =
         if (sample(ObdLabel.MAX_TEMP) != null) metric(ObdLabel.MAX_TEMP, "Akkutemperatur", "Wärmster Sensor")
@@ -181,8 +231,12 @@ private class DashboardValues(rows: List<Row>, readings: List<Measurement>) {
             caption = if ("EV_BATTERY_AVERAGE_TEMPERATURE" in properties) "Durchschnitt · Android Automotive" else null
         )
 
-    fun speed(): Tile = if (sample("Geschwindigkeit") != null) metric("Geschwindigkeit")
-        else aaos("PERF_VEHICLE_SPEED")
+    fun speed(): Tile {
+        val speed = obd["Geschwindigkeit"]
+        val system = property("PERF_VEHICLE_SPEED")
+        return if (speed?.value != null && (system?.numeric == null || speed.sampledMs >= system.sampledMs))
+            metric("Geschwindigkeit", caption = "OBD2") else aaos("PERF_VEHICLE_SPEED").copy(caption = "Android Automotive")
+    }
 }
 
 @Composable
@@ -190,7 +244,7 @@ private fun Overview(values: DashboardValues, wide: Boolean) {
     val driveLimit = values.metric(ObdLabel.DISCHARGE_LIMIT, "Leistungslimit", "Entladegrenze des BMS")
     val temperature = values.batteryTemperature()
     val power = values.batteryPower()
-    val powerTint = values.sample(HV_POWER_NAME)?.let { if (it < 0) chargingBlue else if (it > 0) orange else null }
+    val powerTint = values.power?.let { if (it < 0) chargingBlue else if (it > 0) orange else null }
     if (wide) {
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Readiness(values, Modifier.weight(1.35f).fillMaxHeight())
@@ -216,13 +270,13 @@ private fun Overview(values: DashboardValues, wide: Boolean) {
 private fun Readiness(values: DashboardValues, modifier: Modifier) {
     val limit = values.sample(ObdLabel.CHARGE_LIMIT)
     val dc = values.sample("DC-Leistung")
-    val soc = values.sample("Tacho-Ladestand") ?: values.sample("HV-Ladestand")
+    val soc = values.soc
     Column(modifier.background(MaterialTheme.colorScheme.surface).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(width = 36.dp, height = 3.dp).background(orange))
         Text("Ladebereitschaft", color = ink, fontSize = 28.sp, lineHeight = 33.sp)
-        Text(values.metric(ObdLabel.CHARGE_LIMIT).value, color = ink, fontSize = 62.sp,
-            lineHeight = 68.sp, letterSpacing = (-2).sp)
+        Text(values.metric(ObdLabel.CHARGE_LIMIT).value, color = ink, fontSize = 56.sp,
+            lineHeight = 62.sp, letterSpacing = (-2).sp)
         Text(if (limit == null) "Warte auf die Ladegrenze vom Fahrzeug." else "Aktuelle Ladegrenze des BMS",
             color = muted, fontSize = 16.sp, lineHeight = 22.sp)
 
@@ -233,7 +287,8 @@ private fun Readiness(values: DashboardValues, modifier: Modifier) {
                 Text("Ladestand", color = muted, fontSize = 17.sp)
                 Text(Measurement("", soc, "%").display(), color = ink, fontSize = 25.sp)
             }
-            BatteryGauge(soc)
+            if (soc != null) BatteryGauge(soc)
+            else Text("Ladestand nicht verfügbar", color = muted, fontSize = 17.sp)
         }
         if (limit != null && limit > 0 && dc != null && dc > 0) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -246,7 +301,7 @@ private fun Readiness(values: DashboardValues, modifier: Modifier) {
 }
 
 @Composable
-private fun BatteryGauge(soc: Double?) {
+private fun BatteryGauge(soc: Double) {
     Canvas(Modifier.fillMaxWidth().height(47.dp)) {
         val stroke = 1.dp.toPx()
         val terminal = 7.dp.toPx()
@@ -258,7 +313,7 @@ private fun BatteryGauge(soc: Double?) {
         drawRect(border, Offset(borderWidth + stroke / 2, size.height * 0.35f), Size(terminal, size.height * 0.3f))
         val segments = 16
         val width = ((borderWidth - padding * 2 - gap * (segments - 1)) / segments).coerceAtLeast(0f)
-        val active = ((soc ?: 0.0).coerceIn(0.0, 100.0) * segments / 100).toFloat()
+        val active = (soc.coerceIn(0.0, 100.0) * segments / 100).toFloat()
         for (index in 0 until segments) {
             val x = padding + index * (width + gap)
             val height = size.height - 2 * padding
@@ -278,17 +333,30 @@ private fun LevelBar(fraction: Double, tint: Color = orange) {
 
 @Composable
 private fun MetricTile(tile: Tile, modifier: Modifier = Modifier, prominent: Boolean = false, valueColor: Color? = null) {
-    Column(modifier.background(MaterialTheme.colorScheme.surface).padding(if (prominent) 20.dp else 16.dp),
+    Column(modifier.then(if (prominent) Modifier.background(MaterialTheme.colorScheme.surface)
+        else Modifier).padding(if (prominent) 18.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(tile.title, color = muted, fontSize = if (prominent) 18.sp else 16.sp, lineHeight = 22.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val icon = when (tile.title) {
+                "Akkutemperatur", "Außentemperatur" -> R.drawable.temp
+                "Akkuleistung", "Leistungslimit" -> R.drawable.power
+                "Ladekabel" -> R.drawable.plug
+                "Reichweite" -> R.drawable.drive
+                else -> null
+            }
+            if (icon != null) Icon(painterResource(icon), null, Modifier.size(23.dp), ink)
+            Text(tile.title, color = if (prominent) ink else muted,
+                fontSize = if (prominent) 20.sp else 18.sp, lineHeight = 24.sp)
+        }
         Text(tile.value, color = valueColor ?: ink, fontSize = if (prominent) 38.sp else 26.sp,
             lineHeight = if (prominent) 44.sp else 32.sp, letterSpacing = (-0.45).sp)
-        tile.caption?.let { Text(it, color = muted, fontSize = 14.sp, lineHeight = 18.sp) }
+        tile.caption?.let { Text(it, color = muted, fontSize = 16.sp, lineHeight = 20.sp) }
     }
 }
 
 private fun LazyListScope.tiles(tiles: List<Tile>, columns: Int) {
     items(tiles.chunked(columns)) { group ->
+        HorizontalDivider(color = border)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             group.forEach { MetricTile(it, Modifier.weight(1f).fillMaxHeight()) }
             if (group.size < columns) Spacer(Modifier.weight((columns - group.size).toFloat()))
@@ -306,9 +374,10 @@ private fun LazyListScope.section(title: String) {
 private fun LazyListScope.battery(values: DashboardValues, columns: Int, openMap: () -> Unit) {
     item { BatteryMapLink(openMap) }
     section("Hochvolt-Akku")
-    tiles(listOf(values.metric("HV-Ladestand", "Ladestand (BMS)"), values.metric("Gesundheit (SoH)"),
+    tiles(listOf(if (values.sample("HV-Ladestand") != null) values.metric("HV-Ladestand", "Ladestand (BMS)")
+        else Tile("Ladestand", values.soc?.let { compact(it,"%") } ?: "—"), values.metric("Gesundheit (SoH)"),
         values.batteryTemperature(), values.metric("HV-Spannung"), values.metric("HV-Strom"),
-        values.metric(HV_POWER_NAME), values.aaos("EV_BATTERY_LEVEL"),
+        values.batteryPower(), values.aaos("EV_BATTERY_LEVEL"),
         values.aaos("EV_CURRENT_BATTERY_CAPACITY"), values.metric("Kühlmittel"),
         values.metric("Kühlmittel Auslass")), columns)
 
@@ -339,7 +408,7 @@ private fun Action(label: String, click: () -> Unit) {
         .clickable(role = Role.Button, onClick = click).heightIn(min = 54.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = ink, fontSize = 17.sp)
-        Text("→", color = orange, fontSize = 21.sp)
+        Icon(painterResource(R.drawable.arrow), null, Modifier.size(26.dp), orange)
     }
 }
 
@@ -351,10 +420,10 @@ private fun LazyListScope.connection(
         Text(if (demo) "Für Live-Daten zum Fahrzeug wechseln." else probe.status, color = muted, fontSize = 16.sp)
     }
     if (!demo) {
-        if (probe.active) item { Action("Verbindung trennen") { probe.stop() } }
+        if (probe.active) item { Action("Verbindung trennen") { probe.disconnect() } }
         else {
             item {
-                Text("Im Stand den eigenen BLE-ELM327 auswählen. Andere OBD-Apps vorher trennen.",
+                Text("Im Stand den eigenen BLE-ELM327 auswählen. Andere OBD-Apps vorher trennen. Die Verbindung bleibt im Hintergrund aktiv, bis du sie trennst.",
                     color = muted, fontSize = 16.sp, lineHeight = 21.sp)
             }
             item { Action("Geräte suchen", scan) }
@@ -368,10 +437,17 @@ private fun LazyListScope.connection(
     if (!demo) item { Action("Fahrzeugzugriff anfragen", requestCar) }
 }
 
-private fun LazyListScope.diagnostics(rows: List<Row>, obd: List<Measurement>) {
+private fun LazyListScope.diagnostics(rows: List<Row>, obd: List<Measurement>, now: Long) {
     if (obd.isNotEmpty()) {
         section("OBD2")
-        tiles(obd.map { Tile(it.name, it.display()) }, 2)
+        tiles(obd.map {
+            val age = ((now - it.sampledMs) / 1000).coerceAtLeast(0)
+            Tile(it.name, if (it.stale(now)) "—" else it.display(), when {
+                it.sampledMs == 0L -> null
+                it.stale(now) -> "Veraltet · vor $age s"
+                else -> "Vor $age s"
+            })
+        }, 2)
     }
     section("Android Automotive")
     if (rows.isEmpty()) item { Text("Noch keine Signale.", color = muted, fontSize = 16.sp) }

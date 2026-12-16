@@ -8,13 +8,35 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 val carPermissions = signals.values.map { "android.car.permission.CAR_"+it.permission }.distinct()
 
 // Only the single background reader thread owns this connection.
+@Suppress("DEPRECATION")
 class CarReader(private val context: Context) {
     private var car: Car? = null
+    private var configs: List<android.car.hardware.CarPropertyConfig<*>>? = null
+    private var subscribed: CarPropertyManager? = null
+    private class Events : CarPropertyManager.CarPropertyEventCallback {
+        val latest = ConcurrentHashMap<Pair<Int,Int>, CarPropertyValue<*>>()
+        override fun onChangeEvent(value: CarPropertyValue<*>) {
+            latest[value.propertyId to value.areaId] = value
+        }
+        override fun onErrorEvent(id: Int, area: Int) {
+            latest.remove(id to area)
+        }
+    }
+    private var events = Events()
+
+    fun invalidate() {
+        runCatching { subscribed?.unregisterCallback(events) }
+        subscribed = null
+        events = Events()
+        configs = null
+    }
     fun close() {
+        invalidate()
         runCatching { car?.disconnect() }
         car = null
     }
@@ -27,7 +49,18 @@ class CarReader(private val context: Context) {
         val manager = car?.getCarManager(Car.PROPERTY_SERVICE) as? CarPropertyManager
             ?: error("Fahrzeugdienst nicht verbunden")
         val rows = mutableListOf<Row>()
-        for (config in manager.propertyList) {
+        val properties = configs ?: manager.propertyList.also { list ->
+            configs = list
+            subscribed = manager
+            for (config in list) {
+                if (config.changeMode != 0 && config.access and 1 != 0 &&
+                    VehiclePropertyIds.toString(config.propertyId) in signals) {
+                    // Older AAOS versions can reject individual subscriptions. Read those directly.
+                    runCatching { manager.registerCallback(events, config.propertyId, 1f) }
+                }
+            }
+        }
+        for (config in properties) {
             val id = config.propertyId
             val name = VehiclePropertyIds.toString(id)
             val signal = signals[name]
@@ -43,13 +76,17 @@ class CarReader(private val context: Context) {
                     continue
                 }
                 rows += try {
-                    val sample = manager.getProperty<Any>(id,area)
+                    val sample = events.latest[id to area]?.takeUnless {
+                        config.changeMode == 2 && SystemClock.elapsedRealtimeNanos() - it.timestamp > 5_000_000_000L
+                    } ?: manager.getProperty<Any>(id,area)
                     if (sample == null || sample.status != CarPropertyValue.STATUS_AVAILABLE || sample.value == null)
                         row.copy(state = State.EMPTY)
                     else {
                         val age = (SystemClock.elapsedRealtimeNanos()-sample.timestamp).coerceAtLeast(0)
                         val stamp = if (sample.timestamp > 0) Instant.now().minusNanos(age).toString() else ""
-                        row.copy(state = State.OK,value = signal.format(sample.value),time = stamp)
+                        row.copy(state = State.OK,value = signal.format(sample.value),time = stamp,
+                            numeric = (sample.value as? Number)?.toDouble()?.takeIf { it.isFinite() }?.times(signal.factor),
+                            sampledMs = sample.timestamp / 1_000_000L)
                     }
                 } catch (_: SecurityException) {
                     row.copy(state = State.DENIED)

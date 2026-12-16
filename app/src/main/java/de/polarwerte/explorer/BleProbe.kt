@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.bluetooth.le.*
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
@@ -26,13 +28,75 @@ class BleProbe(private val context: Context) {
     private var gatt: BluetoothGatt? = null
     private val handler = Handler(Looper.getMainLooper())
 
-    var active by mutableStateOf(false)
+    private val prefs = context.getSharedPreferences("obd", Context.MODE_PRIVATE)
+    internal val address get() = prefs.getString("session", null)
+    internal var owner: ObdService? = null
+    internal var waiting by mutableStateOf(false)
+    internal var visible = false
+    internal var mapGeneration by mutableIntStateOf(0)
         private set
+    val active get() = connecting || waiting
+    private var connecting by mutableStateOf(false)
+    internal fun permitted() = blePermissions.all {
+        context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun connect(device: BluetoothDevice) {
+        if (!permitted()) return disconnect("Bluetooth-Zugriff fehlt")
+        stop(keepHistory = true)
+        prefs.edit().putString("session", device.address).apply()
+        resumeSession()
+    }
+
+    fun resumeSession() {
+        if (address == null || active) return
+        if (!permitted()) return disconnect("Bluetooth-Zugriff fehlt")
+        waiting = true
+        status = "OBD2 wird gestartet …"
+        try {
+            context.startForegroundService(Intent(context, ObdService::class.java))
+        } catch (_: RuntimeException) {
+            disconnect("Hintergrunddienst nicht verfügbar")
+        }
+    }
+
+    fun disconnect(message: String = "Verbindung beendet") {
+        prefs.edit().remove("session").apply()
+        owner?.cancelRetry()
+        owner = null
+        stop(message)
+        context.stopService(Intent(context, ObdService::class.java))
+    }
+
+    private fun lost(message: String) {
+        stop(message, keepHistory = true)
+        if (address != null) owner?.schedule(message)
+    }
+
+    internal fun show() {
+        visible = true
+        mapGeneration++
+    }
+
+    internal fun hide() {
+        visible = false
+        clearModuleScan()
+        if (scan != null) stop("Suche beendet", keepHistory = true)
+    }
     var ready by mutableStateOf(false)
         private set
     internal var readings by mutableStateOf(emptyList<Measurement>())
     internal var powerHistory by mutableStateOf(emptyList<PowerSample>())
         private set
+    internal fun recordFallback(rows: List<Row>) {
+        val now = SystemClock.elapsedRealtime()
+        if (readings.any { it.name == HV_POWER_NAME && it.value != null && !it.stale(now) }) return
+        val row = rows.firstOrNull { it.name == "EV_BATTERY_INSTANTANEOUS_CHARGE_RATE" && it.state == State.OK } ?: return
+        val stamp = row.sampledMs.takeIf { it > 0 } ?: now
+        if (now - stamp > 10_000 || stamp <= (powerHistory.lastOrNull()?.timestampMs ?: -1L)) return
+        powerHistory = powerHistory.recordPower(stamp, row.numeric?.unaryMinus())
+    }
+
     internal var modules by mutableStateOf(ModuleReadings())
         private set
     var updated by mutableStateOf("")
@@ -49,10 +113,10 @@ class BleProbe(private val context: Context) {
         val reply = CompletableDeferred<String>()
     }
     private var pending: Request? = null
-    private val deadline = Runnable { stop("Zeitüberschreitung beim Verbinden") }
+    private val deadline = Runnable { lost("Zeitüberschreitung beim Verbinden") }
 
     fun requestModules() {
-        if (!ready || moduleRequest) return
+        if (!visible || !ready || moduleRequest) return
         clearModuleScan()
         moduleRequest = true
     }
@@ -64,17 +128,18 @@ class BleProbe(private val context: Context) {
         scanned = ""
     }
 
-    fun stop(message: String = "Verbindung beendet") {
+    internal fun stop(message: String = "Verbindung beendet", keepHistory: Boolean = false) {
         job?.cancel()
         job = null
         pending = null
         rx = null
         tx = null
-        active = false
+        connecting = false
+        waiting = false
         ready = false
         clearModuleScan()
         readings = emptyList()
-        powerHistory = emptyList()
+        if (!keepHistory) powerHistory = emptyList()
         updated = ""
         handler.removeCallbacksAndMessages(null)
         scan?.let { runCatching { scanner?.stopScan(it) } }
@@ -85,7 +150,8 @@ class BleProbe(private val context: Context) {
     }
 
     fun start() {
-        stop()
+        if (active) return
+        stop(keepHistory = true)
         devices = emptyList()
         try {
             val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -105,30 +171,30 @@ class BleProbe(private val context: Context) {
             scan = callback
             status = "Suche läuft · 10 Sekunden"
             source.startScan(callback)
-            handler.postDelayed({ stop("${devices.size} Geräte gefunden") }, 10000)
+            handler.postDelayed({ stop("${devices.size} Geräte gefunden", keepHistory = true) }, 10000)
         } catch (_: RuntimeException) { stop("BLE-Suche auf diesem System nicht möglich") }
     }
 
-    fun connect(device: BluetoothDevice) {
-        stop("Prüfe GATT-Dienste …")
-        active = true
+    internal fun open(device: BluetoothDevice) {
+        stop("Prüfe GATT-Dienste …", keepHistory = true)
+        connecting = true
         devices = emptyList()
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(client: BluetoothGatt, code: Int, state: Int) {
                 handler.post {
                     if (gatt !== client) return@post
                     if (code != BluetoothGatt.GATT_SUCCESS || state == BluetoothProfile.STATE_DISCONNECTED)
-                        stop("Verbindung beendet · $code")
+                        lost("Verbindung beendet · $code")
                     else if (state == BluetoothProfile.STATE_CONNECTED && !runCatching { client.discoverServices() }.getOrDefault(false))
-                        stop("Dienstsuche nicht möglich")
+                        lost("Dienstsuche nicht möglich")
                 }
             }
             override fun onServicesDiscovered(client: BluetoothGatt, code: Int) {
                 handler.post {
                     if (gatt !== client) return@post
-                    if (code != BluetoothGatt.GATT_SUCCESS) stop("Dienstsuche fehlgeschlagen · $code")
+                    if (code != BluetoothGatt.GATT_SUCCESS) lost("Dienstsuche fehlgeschlagen · $code")
                     else if (!runCatching { subscribe(client) }.getOrDefault(false))
-                        stop("Kein kompatibler BLE-Kanal für ELM327")
+                        disconnect("Kein kompatibler BLE-Kanal für ELM327")
                 }
             }
 
@@ -136,7 +202,7 @@ class BleProbe(private val context: Context) {
                 handler.post {
                     if (gatt !== client || job != null) return@post
                     handler.removeCallbacks(deadline)
-                    if (code != BluetoothGatt.GATT_SUCCESS) stop("Benachrichtigungen fehlgeschlagen · $code")
+                    if (code != BluetoothGatt.GATT_SUCCESS) lost("Benachrichtigungen fehlgeschlagen · $code")
                     else begin(client)
                 }
             }
@@ -145,7 +211,7 @@ class BleProbe(private val context: Context) {
                 handler.post {
                     if (gatt !== client || tx !== c) return@post
                     if (code == BluetoothGatt.GATT_SUCCESS) pending?.written?.complete(Unit)
-                    else stop("Übertragung fehlgeschlagen · $code")
+                    else lost("Übertragung fehlgeschlagen · $code")
                 }
             }
 
@@ -158,7 +224,7 @@ class BleProbe(private val context: Context) {
             }
         }
         gatt = runCatching { device.connectGatt(context,false,callback,BluetoothDevice.TRANSPORT_LE) }.getOrNull()
-        if (gatt == null) stop("Verbindung nicht möglich")
+        if (gatt == null) lost("Verbindung nicht möglich")
         else handler.postDelayed(deadline,15000)
     }
 
@@ -168,7 +234,7 @@ class BleProbe(private val context: Context) {
             val request = pending ?: return@post
             try {
                 request.prompt.append(value)?.let { request.reply.complete(it) }
-            } catch (_: IllegalStateException) { stop("ELM-Antwort zu lang") }
+            } catch (_: IllegalStateException) { lost("ELM-Antwort zu lang") }
         }
     }
 
@@ -198,7 +264,7 @@ class BleProbe(private val context: Context) {
         return false
     }
 
-    private suspend fun exchange(client: BluetoothGatt, command: String): String = withTimeout(6000L) {
+    private suspend fun exchange(client: BluetoothGatt, command: String): String = withTimeout(10000L) {
         check(gatt === client && pending == null)
         val output = checkNotNull(tx)
         val request = Request()
@@ -208,7 +274,11 @@ class BleProbe(private val context: Context) {
             output.value = (command+"\r").toByteArray(Charsets.US_ASCII)
             check(client.writeCharacteristic(output)) { "ELM-Befehl fehlgeschlagen" }
             request.written.await()
-            request.reply.await()
+            // A late ELM prompt belongs to this request. Never resend into a busy channel.
+            withTimeoutOrNull(6000L) { request.reply.await() } ?: run {
+                status = "Warte auf verspätete ELM-Antwort …"
+                request.reply.await()
+            }
         } finally { pending = null }
     }
 
@@ -220,36 +290,55 @@ class BleProbe(private val context: Context) {
                 val session = ObdSession { exchange(client,it) }
                 session.initialize()
                 ready = true
+                owner?.connected()
+                val power = context.getSystemService(PowerManager::class.java)
+                val plan = PollPlan()
+                val latest = linkedMapOf<String, Measurement>()
+                var nextPower = 0L
+                suspend fun refresh(names: Set<String>) {
+                    val batch = session.snapshot(names, SystemClock::elapsedRealtime) { _, _ -> }
+                    batch.forEach { latest[it.name] = it }
+                    readings = latest.values.toList()
+                    batch.firstOrNull { it.name == HV_POWER_NAME }?.let {
+                        powerHistory = powerHistory.recordPower(it.sampledMs, it.value)
+                        nextPower = it.sampledMs + 1500L
+                    }
+                    updated = time()
+                    owner?.stable()
+                    val count = readings.count { it.name != "Adapter" && it.value != null }
+                    status = if (count == 0) "ELM bereit · keine Fahrzeugwerte" else "$count Fahrzeugwerte · verbunden"
+                }
                 while (isActive) {
+                    if (!power.isInteractive) {
+                        status = "Messung pausiert"
+                        delay(2000)
+                        continue
+                    }
                     if (moduleRequest) {
                         val requestId = moduleRequestId
-                        fun stillRequested() = moduleRequest && requestId == moduleRequestId
+                        fun stillRequested() = moduleRequest && requestId == moduleRequestId && power.isInteractive
                         status = "Batteriemessung läuft …"
-                        session.readModules(::stillRequested) { modules = it }
+                        session.readModules(::stillRequested, between = {
+                            if (SystemClock.elapsedRealtime() >= nextPower)
+                                refresh(setOf("HV-Spannung", "HV-Strom"))
+                        }) { modules = it }
                         if (stillRequested()) {
                             scanned = time()
                             moduleRequest = false
                         }
                     }
-                    readings = session.snapshot { i,n -> status = "Polestar 2 · Abfrage $i/$n" }
-                    powerHistory = powerHistory.recordPower(
-                        SystemClock.elapsedRealtime(), readings.firstOrNull { it.name == HV_POWER_NAME }?.value
-                    )
-                    updated = time()
-                    val count = readings.count { it.name != "Adapter" && it.value != null }
-                    status = if (count == 0) "ELM bereit · keine Fahrzeugwerte" else "$count Fahrzeugwerte · verbunden"
-                    for (tick in 1..50) {
-                        if (moduleRequest) break
-                        delay(100)
-                    }
+                    val batch = plan.next(SystemClock.elapsedRealtime(), !visible)
+                    if (batch.isNotEmpty() && power.isInteractive) refresh(batch)
+                    delay(if (visible) 150L else 750L)
                 }
             } catch (_: TimeoutCancellationException) {
-                stop("Keine ELM-Antwort · erneut verbinden")
+                lost("Keine ELM-Antwort")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IllegalStateException) {
-                stop(e.message ?: "ELM-Fehler")
-            } catch (_: Exception) { stop("BLE-Verbindung fehlgeschlagen") }
+                if (e.message?.startsWith("ELM unterstützt") == true) disconnect(e.message!!)
+                else lost(e.message ?: "ELM-Fehler")
+            } catch (_: Exception) { lost("BLE-Verbindung fehlgeschlagen") }
         }
     }
 }

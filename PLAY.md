@@ -13,7 +13,7 @@
 
 ## Weitere Builds auf diesem Mac
 
-- Vor jedem neuen Upload den versionCode in `app/build.gradle` erhöhen. Version 0.7 verwendet `versionCode 7`.
+- Vor jedem neuen Upload den versionCode in `app/build.gradle` erhöhen. Version 0.8 verwendet `versionCode 8`.
 - `./play-bundle` führt Release-Tests, Lint, Build, Signaturprüfung und Validierung mit bundletool 1.18.3 aus. Das Ergebnis liegt unter `app/build/outputs/play/Polarwerte-upload.aab`. Die normale Gradle-Ausgabe unter `bundle/release` ist unsigniert.
 - Der lokale Ordner `~/.android/polarwerte-upload/` enthält den privaten PKCS12-Schlüssel und sein Passwort in separaten Dateien. Beide sind nur für den Benutzer lesbar. Den Ordner verschlüsselt sichern und nicht teilen. Nur bei einer komplett neuen App ohne bestehenden Schlüssel ist `./play-bundle --init` vorgesehen.
 - Für einen anderen Mac JDK 17, Android SDK 35 und [bundletool](https://github.com/google/bundletool/releases/tag/1.18.3) bereitstellen. BUNDLETOOL kann auf die JAR-Datei und POLARWERTE_KEYS auf den wiederhergestellten Schlüsselordner zeigen.
