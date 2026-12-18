@@ -21,6 +21,48 @@ class RenderTest {
     @get:Rule(order = 0) val host = ComposeHost()
     @get:Rule(order = 1) val ui = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun restrictedDrivingView() {
+        val context = ui.activity
+        val rows = dials(CarTab.LIMITS, demoMeasurements, demoRows(0), 0)
+        val panel = Panel(CarTab.LIMITS, rows, "Demo", false)
+        val restricted = panelTemplate(context, panel) { Assert.fail() }.pane
+        Assert.assertEquals(4, restricted.rows.size)
+        val text = restricted.rows.flatMap { it.texts }.joinToString()
+        for (value in listOf("-92,4 kW", "126 kW","225 kW","29,4 °C","64,8 %","68 %")) {
+            Assert.assertTrue(text, value in text)
+        }
+        Assert.assertTrue(restricted.actions.isEmpty())
+        val parked = panelTemplate(context, panel.copy(parked = true)) { Assert.fail() }.pane
+        Assert.assertEquals(listOf("Alle Werte", "Batteriekarte"), parked.actions.map { it.title?.toString() })
+    }
+
+    @Test fun tabsEmphasizeReadingsAndHideParkedActions() {
+        for (tab in CarTab.entries) {
+            val rows = dials(tab, demoMeasurements, demoRows(0), 0)
+            val empty = dials(tab, emptyList(), emptyList(), 0)
+            Assert.assertEquals(rows.map { it.label }, empty.map { it.label })
+            val panel = Panel(tab, rows, "Demo", false)
+            val screen = tabbedPanel(ui.activity, panel, {}, valueFirst = true, open = { Assert.fail() })
+            Assert.assertEquals(tab.name, screen.activeTabContentId)
+            Assert.assertEquals(4, screen.tabs.size)
+            val list = screen.tabContents!!.template as androidx.car.app.model.ListTemplate
+            val cells = list.singleList!!.items.map { it as androidx.car.app.model.Row }
+            Assert.assertEquals(rows.size, cells.size)
+            Assert.assertTrue(cells.size <= 6)
+            Assert.assertTrue(cells.all { it.image != null && it.onClickDelegate == null })
+            Assert.assertEquals(rows.map { it.reading }, cells.map { it.title?.toString() })
+            Assert.assertEquals(rows.map { it.label }, cells.map { it.texts.first().toString() })
+            val live = instrumentList(ui.activity, panel.copy(dials = empty), valueFirst = false) { Assert.fail() }
+            Assert.assertEquals(rows.map { it.label },
+                live.singleList!!.items.map { (it as androidx.car.app.model.Row).title?.toString() })
+            val parked = instrumentList(ui.activity, panel.copy(parked = true), valueFirst = true) { Assert.fail() }
+            Assert.assertTrue(parked.singleList!!.items.takeLast(2).all {
+                (it as androidx.car.app.model.Row).onClickDelegate != null
+            })
+            Assert.assertEquals(rows.size + 2, parked.singleList!!.items.size)
+        }
+    }
+
     @Test fun portraitDemo() {
         ui.setContent {
             val context = LocalContext.current

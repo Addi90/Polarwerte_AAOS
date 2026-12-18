@@ -32,7 +32,9 @@ class BleProbe(private val context: Context) {
     internal val address get() = prefs.getString("session", null)
     internal var owner: ObdService? = null
     internal var waiting by mutableStateOf(false)
-    internal var visible = false
+    // The incoming activity can start before the outgoing one stops.
+    private var visibleScreens = 0
+    internal val visible get() = visibleScreens > 0
     internal var mapGeneration by mutableIntStateOf(0)
         private set
     val active get() = connecting || waiting
@@ -74,12 +76,13 @@ class BleProbe(private val context: Context) {
     }
 
     internal fun show() {
-        visible = true
+        visibleScreens++
         mapGeneration++
     }
 
     internal fun hide() {
-        visible = false
+        visibleScreens = (visibleScreens - 1).coerceAtLeast(0)
+        if (visible) return
         clearModuleScan()
         if (scan != null) stop("Suche beendet", keepHistory = true)
     }

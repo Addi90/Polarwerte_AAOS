@@ -9,7 +9,7 @@ case "${1:-}" in
   emulator) exec emulator -avd Polarwerte_AAOS ;;
   install) ./gradlew assembleDebug
     adb -e install -r app/build/outputs/apk/debug/app-debug.apk
-    exec adb -e shell am start -n de.polarwerte.explorer/.MainActivity ;;
+    exec adb -e shell am start -n de.polarwerte.explorer/androidx.car.app.activity.CarAppActivity ;;
   "") exec ./gradlew testDebugUnitTest lintDebug assembleDebug bundleDebug ;;
   *) exec ./gradlew "$@" ;;
 esac

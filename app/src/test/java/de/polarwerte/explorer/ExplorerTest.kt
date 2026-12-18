@@ -17,6 +17,7 @@ class ExplorerTest {
 
     @Test fun demoTabsAndExport() {
         var exported = false
+        var opened = false
         ui.setContent {
             val context = LocalContext.current
             var page by remember { mutableStateOf(DashboardPage.OVERVIEW) }
@@ -24,13 +25,13 @@ class ExplorerTest {
             val probe = remember { BleProbe(context) }
             PolarTheme {
                 Dashboard(page, demo, if (demo) demoRows(0) else emptyList(), "Offline", "",
-                    probe, { page = it }, { demo = !demo }, {}, {}, { exported = it })
+                    probe, { page = it }, { demo = !demo }, {}, {}, { exported = it }, { opened = true })
             }
         }
-        ui.onNodeWithText("Ladebereitschaft").assertIsDisplayed()
-        ui.onNodeWithText("Leistungslimit").assertIsDisplayed()
+        ui.onNodeWithText("Max. Laden").assertIsDisplayed()
+        ui.onNodeWithText("Max. Fahren").assertIsDisplayed()
         ui.onNodeWithText("Akkuleistung").assertIsDisplayed()
-        ui.onNodeWithText("Akkutemperatur").assertIsDisplayed()
+        ui.onNodeWithText("Akku-Temp.").assertIsDisplayed()
         ui.onNodeWithContentDescription("Menü").performClick()
         ui.onNodeWithText("Geräte suchen").assertIsDisplayed()
         ui.onNodeWithText("Demo starten").performClick()
@@ -40,10 +41,11 @@ class ExplorerTest {
         ui.onNodeWithText("225 kW").assertIsDisplayed()
         ui.onNodeWithText("-92,4 kW").assertIsDisplayed()
         ui.onNodeWithText("29,4 °C").assertIsDisplayed()
+        ui.onNode(hasScrollAction()).performScrollToNode(hasText("Leistungsverlauf"))
         ui.onNodeWithText("Leistungsverlauf").assertIsDisplayed()
         ui.onNodeWithText("2 min").assertIsSelected()
         ui.onNodeWithText("5 min").performClick().assertIsSelected()
-        ui.onNodeWithText("61 Messpunkte", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("61 Messpunkte", substring = true).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Batterie").performClick()
         ui.onNodeWithText("Hochvolt-Akku").assertIsDisplayed()
         ui.onNodeWithText("Batteriekarte").performClick()
@@ -60,6 +62,8 @@ class ExplorerTest {
         ui.onNodeWithContentDescription("Batterie").performClick()
         ui.onNodeWithText("Hochvolt-Akku").assertIsDisplayed()
         ui.onNodeWithText("Fahrt").performClick()
+        ui.onNodeWithText("Fahransicht").performClick()
+        Assert.assertTrue(opened)
         ui.onNodeWithText("Kilometerstand").assertIsDisplayed()
         ui.onNodeWithText("Drehmoment vorn").assertIsDisplayed()
         ui.onNodeWithContentDescription("Menü").performClick()

@@ -57,7 +57,7 @@ internal fun PolarTheme(content: @Composable () -> Unit) {
 internal fun Dashboard(
     page: DashboardPage, demo: Boolean, rows: List<Row>, status: String, result: String, probe: BleProbe,
     onPage: (DashboardPage) -> Unit, toggleDemo: () -> Unit, requestCar: () -> Unit,
-    scan: () -> Unit, save: (Boolean) -> Unit
+    scan: () -> Unit, save: (Boolean) -> Unit, openDriving: () -> Unit = {}
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 650 && LocalConfiguration.current.fontScale <= 1.3f
     val columns = if (wide) 3 else 2
@@ -126,8 +126,9 @@ internal fun Dashboard(
                     }
                     when (page) {
                         DashboardPage.OVERVIEW -> {
-                            item { Overview(values, wide) }
-                            tiles(listOf(values.aaos("RANGE_REMAINING"), values.aaos("EV_CHARGE_PORT_CONNECTED"),
+                            item { Overview(dials(CarTab.LIMITS, readings, rows, now), values,
+                                (maxHeight - 80.dp).div(3).coerceIn(145.dp, 260.dp)) }
+                            tiles(listOf(values.aaos("EV_CHARGE_PORT_CONNECTED"),
                                 values.aaos("ENV_OUTSIDE_TEMPERATURE")), columns)
                             if (!demo && !probe.active) item { Action("OBD2 verbinden", ::openConnection) }
                             item { PowerHistory(probe.powerHistory, demo, plotHeight, wide) }
@@ -135,6 +136,7 @@ internal fun Dashboard(
                         DashboardPage.BATTERY -> battery(values, columns) { onPage(DashboardPage.BATTERY_MAP) }
                         DashboardPage.BATTERY_MAP -> Unit
                         DashboardPage.DRIVE -> {
+                            item { Action("Fahransicht", openDriving) }
                             drive(values, columns)
                             item { PowerHistory(probe.powerHistory, demo, plotHeight, wide) }
                         }
@@ -240,69 +242,82 @@ internal class DashboardValues(rows: List<Row>, readings: List<Measurement>, pri
 }
 
 @Composable
-private fun Overview(values: DashboardValues, wide: Boolean) {
-    val driveLimit = values.metric(ObdLabel.DISCHARGE_LIMIT, "Leistungslimit", "Entladegrenze des BMS")
-    val temperature = values.batteryTemperature()
-    val power = values.batteryPower()
-    val powerTint = values.power?.let { if (it < 0) chargingBlue else if (it > 0) orange else null }
-    if (wide) {
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Readiness(values, Modifier.weight(1.35f).fillMaxHeight())
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricTile(power, Modifier.weight(1f).fillMaxWidth(), prominent = true, valueColor = powerTint)
-                MetricTile(driveLimit, Modifier.weight(1f).fillMaxWidth(), prominent = true)
-                MetricTile(temperature, Modifier.weight(1f).fillMaxWidth(), prominent = true)
+private fun Overview(instruments: List<Dial>, values: DashboardValues, rowHeight: androidx.compose.ui.unit.Dp) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        instruments.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { instrument ->
+                    OverviewInstrument(instrument, Modifier.weight(1f).height(rowHeight))
+                }
             }
         }
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Readiness(values, Modifier.fillMaxWidth())
-            MetricTile(power, Modifier.fillMaxWidth(), prominent = true, valueColor = powerTint)
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricTile(driveLimit, Modifier.weight(1f).fillMaxHeight(), prominent = true)
-                MetricTile(temperature, Modifier.weight(1f).fillMaxHeight(), prominent = true)
+        val limit = values.sample(ObdLabel.CHARGE_LIMIT)
+        val dc = values.sample("DC-Leistung")
+        if (limit != null && limit > 0 && dc != null && dc > 0) {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("DC-Ladeleistung", color = muted, fontSize = 17.sp)
+                    Text(values.metric("DC-Leistung").value, color = ink, fontSize = 20.sp)
+                }
+                LevelBar(dc / limit, chargingBlue)
             }
         }
     }
 }
 
 @Composable
-private fun Readiness(values: DashboardValues, modifier: Modifier) {
-    val limit = values.sample(ObdLabel.CHARGE_LIMIT)
-    val dc = values.sample("DC-Leistung")
-    val soc = values.soc
-    Column(modifier.background(MaterialTheme.colorScheme.surface).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(width = 36.dp, height = 3.dp).background(orange))
-        Text("Ladebereitschaft", color = ink, fontSize = 28.sp, lineHeight = 33.sp)
-        Text(values.metric(ObdLabel.CHARGE_LIMIT).value, color = ink, fontSize = 56.sp,
-            lineHeight = 62.sp, letterSpacing = (-2).sp)
-        Text(if (limit == null) "Warte auf die Ladegrenze vom Fahrzeug." else "Aktuelle Ladegrenze des BMS",
-            color = muted, fontSize = 16.sp, lineHeight = 22.sp)
-
-        Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+private fun OverviewInstrument(item: Dial, modifier: Modifier) {
+    val tint = when {
+        item.reading == "—" -> muted
+        item.blue -> chargingBlue
+        else -> orange
+    }
+    val icon = when (item.instrument) {
+        Instrument.BATTERY -> R.drawable.battery
+        Instrument.POWER -> R.drawable.power
+        Instrument.LIMIT -> if (item.blue) R.drawable.plug else R.drawable.drive
+        Instrument.TEMPERATURE -> R.drawable.temp
+        Instrument.NUMBER -> R.drawable.drive
+    }
+    BoxWithConstraints(modifier.background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
+        val numberSize = (maxWidth.value / 4.7f).coerceIn(28f, 72f).sp
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("Ladestand", color = muted, fontSize = 17.sp)
-                Text(Measurement("", soc, "%").display(), color = ink, fontSize = 25.sp)
+                Text(item.label, color = muted, fontSize = 18.sp, modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(painterResource(icon), null, Modifier.size(24.dp), tint)
             }
-            if (soc != null) BatteryGauge(soc)
-            else Text("Ladestand nicht verfügbar", color = muted, fontSize = 17.sp)
-        }
-        if (limit != null && limit > 0 && dc != null && dc > 0) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("DC-Ladeleistung", color = muted, fontSize = 15.sp)
-                Text(values.metric("DC-Leistung").value, color = ink, fontSize = 15.sp)
+            Text(item.reading, color = ink, fontSize = numberSize, lineHeight = numberSize * 1.1f,
+                fontWeight = FontWeight.Medium, letterSpacing = (-1).sp, maxLines = 1)
+            when (item.instrument) {
+                Instrument.BATTERY -> {
+                    val soc = item.reading.substringBefore(' ').replace(',', '.').toDoubleOrNull()
+                    if (soc != null) BatteryGauge(soc)
+                    else Box(Modifier.fillMaxWidth().height(3.dp).background(border))
+                }
+                Instrument.POWER -> {
+                    Text(when {
+                        item.reading == "—" -> "Nicht verfügbar"
+                        item.blue -> "Laden / Rekuperation"
+                        item.reading.startsWith("0 ") -> "Keine Leistung"
+                        else -> "Entladen"
+                    }, color = tint, fontSize = 15.sp, maxLines = 1)
+                }
+                Instrument.LIMIT -> Box(Modifier.fillMaxWidth().height(4.dp).background(tint))
+                Instrument.TEMPERATURE, Instrument.NUMBER ->
+                    Text(item.note.ifBlank { if (item.instrument == Instrument.NUMBER) "Verbleibend" else " " },
+                        color = muted, fontSize = 15.sp)
             }
-            LevelBar(dc / limit, chargingBlue)
+            if (item.instrument == Instrument.BATTERY) Text(item.note, fontSize = 15.sp, color = muted)
         }
     }
 }
 
 @Composable
 private fun BatteryGauge(soc: Double) {
-    Canvas(Modifier.fillMaxWidth().height(47.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(28.dp)) {
         val stroke = 1.dp.toPx()
         val terminal = 7.dp.toPx()
         val padding = 6.dp.toPx()
@@ -468,7 +483,7 @@ private fun LazyListScope.exportPanel(rows: List<Row>, result: String, save: (Bo
     if (result.isNotBlank()) item { Text(result, color = ink, fontSize = 16.sp) }
 }
 
-private val demoMeasurements = listOf(
+internal val demoMeasurements = listOf(
     Measurement("HV-Ladestand", 64.8, "%"),
     Measurement("Tacho-Ladestand", 68.0, "%"),
     Measurement(ObdLabel.CHARGE_LIMIT, 126.0, "kW"),
@@ -479,6 +494,11 @@ private val demoMeasurements = listOf(
     Measurement("HV-Strom", -240.0, "A"),
     Measurement(HV_POWER_NAME, DEMO_HV_POWER, "kW"),
     Measurement("Kühlmittel", 26.1, "°C"),
+    Measurement("Kühlmittel Auslass", 27.3, "°C"),
+    Measurement("Ladegerät Spannung", 385.0, "V"),
+    Measurement("Ladegerät Strom", 240.0, "A"),
+    Measurement("Ladegerät", 32.6, "°C"),
+    Measurement("Kabelstrom", 240.0, "A"),
     Measurement("DC-Leistung", 92.4, "kW"),
     Measurement("DC-Spannung", 385.0, "V"),
     Measurement("DC-Strom", 240.0, "A"),

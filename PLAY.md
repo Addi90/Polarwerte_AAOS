@@ -1,5 +1,7 @@
 # Polarwerte im internen Test
 
+Version 0.10 verwendet die IoT-Kategorie und eine eigene geparkte Diagnoseaktivität. Vor Veröffentlichung die [Google-Play-Vorgaben IT-1 und PE-1](https://developer.android.com/docs/quality-guidelines/car-app-quality) prüfen. Die Parkbeschränkung allein erfüllt PE-1 für eine eigene Batteriekarte nicht.
+
 ## Erster Upload
 
 1. In der [Play Console](https://play.google.com/console/) das eigene verifizierte Entwicklerkonto öffnen. Für eine neue App „Polarwerte“, Deutsch (Deutschland), App und kostenlos wählen. Den Paketnamen `de.polarwerte.explorer` vor dem ersten Upload prüfen. Die Verfügbarkeit des Namens bestätigt erst Google Play.
@@ -13,7 +15,7 @@
 
 ## Weitere Builds auf diesem Mac
 
-- Vor jedem neuen Upload den versionCode in `app/build.gradle` erhöhen. Version 0.8 verwendet `versionCode 8`.
+- Vor jedem neuen Upload den versionCode in `app/build.gradle` erhöhen. Version 0.10 verwendet `versionCode 10`.
 - `./play-bundle` führt Release-Tests, Lint, Build, Signaturprüfung und Validierung mit bundletool 1.18.3 aus. Das Ergebnis liegt unter `app/build/outputs/play/Polarwerte-upload.aab`. Die normale Gradle-Ausgabe unter `bundle/release` ist unsigniert.
 - Der lokale Ordner `~/.android/polarwerte-upload/` enthält den privaten PKCS12-Schlüssel und sein Passwort in separaten Dateien. Beide sind nur für den Benutzer lesbar. Den Ordner verschlüsselt sichern und nicht teilen. Nur bei einer komplett neuen App ohne bestehenden Schlüssel ist `./play-bundle --init` vorgesehen.
 - Für einen anderen Mac JDK 17, Android SDK 35 und [bundletool](https://github.com/google/bundletool/releases/tag/1.18.3) bereitstellen. BUNDLETOOL kann auf die JAR-Datei und POLARWERTE_KEYS auf den wiederhergestellten Schlüsselordner zeigen.

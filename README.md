@@ -4,7 +4,7 @@ Polarwerte ist eine native Diagnose-App für den Polestar 2. Sie zeigt Akku-, La
 
 ## Demo
 
-Unter **Menü → Verbindung → Demo starten** werden simulierte Messwerte angezeigt.
+Unter **Übersicht → Alle Werte → Menü → Verbindung → Demo starten** werden simulierte Messwerte angezeigt.
 
 | Übersicht | Zellspannungen | Akkutemperaturen |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Unter **Menü → Verbindung → Demo starten** werden simulierte Messwerte ange
 
 ## Lokal bauen und starten
 
-Der Stand im Repository ist Version **0.8**. Die App ist in Kotlin mit Jetpack Compose geschrieben und benötigt Android Automotive OS ab API 29. Zum Bauen sind JDK 17, Android SDK 35 und Build Tools 35.0.0 erforderlich.
+Der Stand im Repository ist Version **0.10**. Die App ist in Kotlin mit Jetpack Compose geschrieben und benötigt Android Automotive OS ab API 29. Zum Bauen sind JDK 17, Android SDK 35 und Build Tools 35.0.0 erforderlich.
 
 1. Das Repository in Android Studio öffnen. Als Ziel ein Automotive-AVD wählen und **Run** drücken.
 2. Alternativ `./gradlew testDebugUnitTest lintDebug assembleDebug` im Repository ausführen. Die Debug-APK liegt unter `app/build/outputs/apk/debug/`.
@@ -29,7 +29,19 @@ Auf dem eingerichteten Mac startet `./dev emulator` das Profil `Polarwerte_AAOS`
 
 Die APK unter app/build/outputs/apk/debug ist für Entwicklung und Tests signiert. Die AAB-Datei unter app/build/outputs/bundle/debug ist kein veröffentlichungsfertiger Release. Installation auf dem Polestar und Zugriff auf reale Signale bleiben zu prüfen.
 
-## Messwerte in 0.8
+## Fahransicht in 0.10
+
+Die einzige Startaktivität ist die AndroidX CarAppActivity. Ein kompatibler AAOS-Template-Host ist erforderlich. Ab Car App API 6 gibt es vier Registerkarten. Die Übersicht zeigt BMS-Ladestand, aktuelle Akkuleistung, Leistungsgrenzen, Temperatur und Reichweite. Der Tacho-Ladestand erscheint kleiner unter dem BMS-Wert. Die Fahransicht verwendet eine Liste mit großen Zeilensymbolen, Messwerten und orangefarbenen bzw. grauen Akzenten. Ab Car App API 7 stehen die Messwerte in der primären Titelzeile. Die Schriftgröße wird vom Host bestimmt. Batterie zeigt BMS-Ladestand, die aktuelle Akkuleistung mit Flussrichtung und die Hochvolt-Daten, 12 V die vier Werte der Bordbatterie und Fahrt die aktuelle Akkuleistung sowie Fahrzeug- und Antriebsdaten. Positive Leistung bedeutet Entladen, negative Leistung Laden oder Rekuperation. Auf älteren Hosts bleibt die Übersicht verfügbar.
+
+Im Stand führen **Alle Werte**, **Batterie** oder **Fahrdetails** zur ausführlichen Oberfläche. In der ausführlichen Übersicht im Stand werden die sechs Hauptwerte als großes Raster mit zwei Spalten angezeigt. Dort sind auch die Ladedaten, die Inverterspannung und die Diagnose zu finden. **Batteriekarte** öffnet die Zell- und Temperaturansicht. Bei aktiven UX-Einschränkungen schließt sich diese und die Fahransicht bleibt sichtbar. Im Stand erscheinen die Tasten wieder. Beide Ansichten verwenden dieselbe OBD2-Sitzung.
+
+Die BMS-Grenzen für Laden und Entladen sind Momentaufnahmen in kW. Die tatsächliche Ladeleistung kann niedriger sein. Die Temperatur stammt vom wärmsten Sensor oder ersatzweise aus dem ausdrücklich gekennzeichneten AAOS-Durchschnitt. BMS-Ladestand und Anzeige im Kombiinstrument bleiben getrennt. Fehlende und veraltete Werte erscheinen als „—“.
+
+Die App meldet sich beim Host als IoT-App an. Die Einstufung für OBD2 ist nicht bestätigt. Die eigenen Diagnoseansichten gehen über die in [PE-1](https://developer.android.com/docs/quality-guidelines/car-app-quality) vorgesehenen Ausnahmen für Setup, Einstellungen und Anmeldung hinaus. Dies ist ein technischer Prototyp ohne bestätigte Play-Zulassung.
+
+![Fahransicht im Emulator mit simulierten Werten](docs/screenshots/driving.png)
+
+## Messwerte
 
 Bei fehlender OBD2-Leistung verwendet die App die umgerechnete AAOS-Laderate mit umgekehrtem Vorzeichen. Der Ladestand in der Übersicht kann aus Energieinhalt und aktueller Kapazität berechnet werden. Ohne gültige Daten erscheint kein leerer Akku. Die Geschwindigkeit stammt aus der jüngsten gültigen Messung. Die Diagnose zeigt das Alter der OBD2-Messwerte an. Veraltete Werte werden ausgeblendet.
 

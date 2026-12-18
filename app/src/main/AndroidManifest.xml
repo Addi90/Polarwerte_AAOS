@@ -23,7 +23,21 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <service android:name=".ObdService" android:exported="false"
             android:foregroundServiceType="connectedDevice" android:stopWithTask="false"/>
-        <activity android:name=".MainActivity" android:exported="true">
+        <meta-data android:name="com.android.automotive" android:resource="@xml/automotive_app_desc"/>
+        <meta-data android:name="androidx.car.app.minCarApiLevel" android:value="1"/>
+        <meta-data android:name="androidx.car.app.theme" android:resource="@style/PolarCarTheme"/>
+        <!-- The template host binds externally. PolarCarService authenticates its UID/signature. -->
+        <service android:name=".PolarCarService" android:exported="true" tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService"/>
+                <category android:name="androidx.car.app.category.IOT"/>
+            </intent-filter>
+        </service>
+        <activity android:name=".MainActivity" android:exported="false"/>
+        <activity android:name="androidx.car.app.activity.CarAppActivity"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:launchMode="singleTask" android:exported="true">
+            <meta-data android:name="distractionOptimized" android:value="true"/>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

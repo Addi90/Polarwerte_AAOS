@@ -1,0 +1,8 @@
+<resources>
+    <style name="PolarCarTheme">
+        <item name="carColorPrimary">#A73B00</item>
+        <item name="carColorPrimaryDark">#FF8533</item>
+        <item name="carColorSecondary">#005994</item>
+        <item name="carColorSecondaryDark">#8FCAFF</item>
+    </style>
+</resources>

@@ -17,3 +17,10 @@ Eine kleine, native Test-App soll im geparkten Fahrzeug klären, welche Daten ei
 3. Fahrzeug verriegeln und Schlafverhalten mit und ohne Adapter vergleichen. Prüfen, ob Abfragen ruhen, der 12-V-Verbrauch unauffällig bleibt und die App nach dem Aufwecken wieder Daten erhält. Bis zur Prüfung bei längerem Parken manuell trennen.
 4. Vorzeichen der Akkuleistung beim Laden und ohne Ladegerät prüfen. Prozentwerte mit Fahrerdisplay vergleichen. Rohwert 700 bei Temperaturen nahe 0 °C gesondert prüfen. Wie die iOS-Version behandelt 0.8 ihn als fehlenden Wert.
 5. Lesbarkeit, Bedienflächen, Systemleisten und Hintergrunddienst auf dem tatsächlichen Softwarestand prüfen. Keine Bedienung während der Fahrt.
+
+## Fahransicht 0.10 im AAOS-Emulator
+
+1. Im Stand über Übersicht, Alle Werte, Menü und Verbindung die Demo starten. Mit Zurück zur Fahransicht wechseln und die Batteriekarte öffnen.
+2. Nur im Emulator mit `adb -e shell cmd car_service emulate-driving-state drive` die Fahrt simulieren. Die Karte muss sich schließen. Die aktuelle Akkuleistung, beide Leistungsgrenzen, Temperatur und zwei getrennte Ladestände müssen ohne Tasten sichtbar sein.
+3. Mit `adb -e shell cmd car_service emulate-driving-state park` wieder in den Stand wechseln. Alle Werte und Batteriekarte müssen wieder aufrufbar sein. Ab Car App API 6 außerdem Batterie, 12 V und Fahrt sowie die zugehörigen Detailtasten prüfen.
+4. Im Bundle darf nur die AndroidX CarAppActivity als ablenkungsoptimiert gekennzeichnet sein. Der Emulatortest bestätigt keine Freigabe für den Polestar.

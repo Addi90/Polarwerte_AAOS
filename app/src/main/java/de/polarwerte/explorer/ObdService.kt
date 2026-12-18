@@ -6,8 +6,11 @@ import android.bluetooth.BluetoothManager
 import android.content.*
 import android.content.pm.ServiceInfo
 import android.os.*
+import androidx.compose.runtime.*
+import androidx.car.app.activity.CarAppActivity
 
 class PolarApp : Application() {
+    var demo by mutableStateOf(false)
     val probe by lazy { BleProbe(this) }
 }
 
@@ -34,7 +37,7 @@ class ObdService : Service() {
 
     private fun notification(message: String): Notification {
         val open = PendingIntent.getActivity(this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(this, CarAppActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, ObdService::class.java)
             .setAction("disconnect"), PendingIntent.FLAG_IMMUTABLE)
