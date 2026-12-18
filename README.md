@@ -12,7 +12,7 @@ Unter **Übersicht → Alle Werte → Menü → Verbindung → Demo starten** we
 
 ## Lokal bauen und starten
 
-Der Stand im Repository ist Version **0.10**. Die App ist in Kotlin mit Jetpack Compose geschrieben und benötigt Android Automotive OS ab API 29. Zum Bauen sind JDK 17, Android SDK 35 und Build Tools 35.0.0 erforderlich.
+Der Stand im Repository ist Version **0.11**. Die App ist in Kotlin mit Jetpack Compose geschrieben und benötigt Android Automotive OS ab API 29. Zum Bauen sind JDK 17, Android SDK 35 und Build Tools 35.0.0 erforderlich.
 
 1. Das Repository in Android Studio öffnen. Als Ziel ein Automotive-AVD wählen und **Run** drücken.
 2. Alternativ `./gradlew testDebugUnitTest lintDebug assembleDebug` im Repository ausführen. Die Debug-APK liegt unter `app/build/outputs/apk/debug/`.
@@ -25,7 +25,7 @@ Auf dem eingerichteten Mac startet `./dev emulator` das Profil `Polarwerte_AAOS`
 2. **Batterie** zeigt Hochvolt-Akku, Laden und 12-V-Batterie. **Batteriekarte** öffnet eine eigene Seite. Bei bestehender OBD2-Verbindung startet dort eine Messung mit bis zu 108 Zellspannungen und 54 Temperatursensoren. Beim Verlassen der Karte endet die Abfrage nach dem laufenden Befehl. In der Karte zwischen **Zellspannung** und **Temperatur** wechseln und eine Messgruppe für Einzelwerte antippen. Jede Gruppe zeigt ihre kleinste und größte gültige Messung im Kopf. Minimum, Maximum und Spreizung beziehen sich auf die gültigen Werte der aktuellen Messung. Die Positionen im Akku sind unbekannt. Die Karte folgt der Diagnosereihenfolge.
 3. **Fahrt** zeigt Geschwindigkeit, Fahrstufe, Kilometerstand und Messwerte zum Antrieb.
 4. Unter **Menü → Verbindung** nur im Stand nach dem eigenen BLE-ELM327 suchen. Andere OBD-Apps vorher trennen. Android 10 und 11 verlangen dafür eine Standortfreigabe. Die App liest keinen Standort und sendet zum Fahrzeug ausschließlich UDS-22-Lesebefehle. Nach der Auswahl hält ein Vordergrunddienst die Verbindung auch beim App-Wechsel. **Verbindung trennen** oder **Trennen** in der Benachrichtigung beendet die Sitzung und löscht die lokal gespeicherte Adapteradresse. Ab Android 13 Benachrichtigungen zulassen, damit diese Aktion sichtbar ist. Bei einer Unterbrechung versucht die App nach 2 bis 60 Sekunden erneut zu verbinden. Nach einem Neustart der App wird eine aktive Sitzung fortgesetzt. Wenn Android den Bildschirm als inaktiv meldet, pausieren neue Messrunden bis zum Aufwachen. Das Verhalten im Tiefschlaf hängt vom Fahrzeug ab. Über **Fahrzeugzugriff anfragen** lassen sich die Freigaben für Android Automotive anfragen. **Demo starten** zeigt simulierte Werte.
-5. Über **Menü → Diagnose** lassen sich die einzelnen Signale prüfen. **Menü → Export** speichert eine Momentaufnahme der zwölf ausgewählten Android-Automotive-Signale als JSON oder CSV lokal in Downloads. Die App bleibt im Dunkelmodus und enthält keine Netzwerkberechtigung.
+5. Über **Menü → Diagnose** lassen sich die einzelnen Signale, OBD-Befehle, Antwortlängen und kurze Fehlerdetails prüfen. **Menü → Export** speichert eine Momentaufnahme der zwölf ausgewählten Android-Automotive-Signale als JSON oder CSV lokal in Downloads. Die App bleibt im Dunkelmodus und enthält keine Netzwerkberechtigung.
 
 Die APK unter app/build/outputs/apk/debug ist für Entwicklung und Tests signiert. Die AAB-Datei unter app/build/outputs/bundle/debug ist kein veröffentlichungsfertiger Release. Installation auf dem Polestar und Zugriff auf reale Signale bleiben zu prüfen.
 

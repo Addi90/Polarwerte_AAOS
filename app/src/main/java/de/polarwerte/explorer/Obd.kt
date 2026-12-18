@@ -19,7 +19,7 @@ internal enum class Ecu(val tx: String, val rx: String) {
 }
 
 // ELM with headers enabled. Accept only complete ISO-TP replies from the selected ECU.
-internal fun payload(reply: String, ecu: Ecu, did: Int, sizes: Set<Int>): List<Int>? {
+internal fun payload(reply: String, ecu: Ecu, did: Int, sizes: Set<Int>?): List<Int>? {
     var remaining = 0
     var seq = 1
     val data = mutableListOf<Int>()
@@ -43,7 +43,7 @@ internal fun payload(reply: String, ecu: Ecu, did: Int, sizes: Set<Int>): List<I
             1 -> {
                 remaining = 0
                 val size = (pci and 15)*256 + frame[1]
-                if (frame.size != 8 || size <= 7 || size-3 !in sizes) continue
+                if (frame.size != 8 || size <= 7 || (sizes != null && size-3 !in sizes)) continue
                 data.clear()
                 data.addAll(frame.drop(2))
                 remaining = size - data.size
@@ -63,7 +63,7 @@ internal fun payload(reply: String, ecu: Ecu, did: Int, sizes: Set<Int>): List<I
             }
             else -> continue
         }
-        if (data.size-3 in sizes && data.take(3)==listOf(0x62,did shr 8,did and 255)) return data.drop(3)
+        if ((sizes == null || data.size-3 in sizes) && data.take(3)==listOf(0x62,did shr 8,did and 255)) return data.drop(3)
     }
     return null
 }
@@ -71,11 +71,36 @@ internal fun payload(reply: String, ecu: Ecu, did: Int, sizes: Set<Int>): List<I
 internal data class ReadingSpec(val name:String, val unit:String, val did:Int, val width:Int,
     val range:IntRange, val ecu:Ecu = Ecu.HV, val offset:Int = 0, val trailing:Int = 0,
     val convert:(Long)->Double = { it.toDouble() }) {
+    private val lengths get() = setOf(width + offset, width + offset + trailing)
+
     fun decode(reply:String): Double? {
         val end = width + offset
-        val bytes = payload(reply,ecu,did,setOf(end,end+trailing)) ?: return null
+        val bytes = payload(reply,ecu,did,lengths) ?: return null
         val raw = bytes.subList(offset,end).fold(0L) { n,b -> n*256+b }
         return convert(raw).takeIf { it >= range.first && it <= range.last }
+    }
+
+    // Only the allowlisted DID's verified response is retained, and only a short prefix.
+    fun diagnostic(reply: String, value: Double?): String {
+        val command = "22%04X".format(Locale.ROOT, did)
+        val bytes = payload(reply, ecu, did, lengths)
+        if (value != null && bytes != null) return "$command · ${bytes.size} B"
+        val actual = bytes ?: payload(reply, ecu, did, null)
+        if (actual != null) {
+            val reason = if (actual.size in lengths) "Außerhalb Wertebereich" else "Unerwartete Länge"
+            val hex = actual.take(8).joinToString(" ") { "%02X".format(Locale.ROOT, it) }
+            return "$command · $reason (${actual.size} B)\n$hex"
+        }
+        val error = reply.lineSequence().map { it.trim().uppercase(Locale.ROOT) }
+            .firstOrNull { it in setOf("NO DATA", "STOPPED", "CAN ERROR", "BUS ERROR", "UNABLE TO CONNECT", "BUFFER FULL", "?") }
+        val prefix = "62%04X".format(Locale.ROOT, did)
+        val frame = reply.lineSequence().map { it.filterNot(Char::isWhitespace).uppercase(Locale.ROOT) }
+            .firstOrNull {
+                val body = it.removePrefix(ecu.rx)
+                it.startsWith(ecu.rx) && it.length <= 24 && it.all { c -> c.digitToIntOrNull(16) != null } &&
+                    (body.drop(2).startsWith("7F22") || body.drop(2).startsWith(prefix) || body.drop(4).startsWith(prefix))
+            }
+        return "$command · ${error ?: "Keine gültige Antwort"}" + (frame?.let { "\n$it" } ?: "")
     }
 }
 
@@ -93,19 +118,21 @@ private val specs = listOf(
     ReadingSpec("HV-Ladestand","%",0x4028,2,0..100,trailing=2) { it*0.65602 },
     ReadingSpec("HV-Ladestand","%",0x4801,2,0..100) { it/500.0 },
     ReadingSpec("HV-Spannung","V",0x4803,2,0..650),
-    ReadingSpec("HV-Strom","A",0x4802,2,-2000..2000,convert=signed16),
+    // 2021–2024 Polestar 2 captures include an additional trailing byte on current and power limits.
+    // https://github.com/OBDb/Polestar-2/tree/main/tests/test_cases
+    ReadingSpec("HV-Strom","A",0x4802,2,-2000..2000,trailing=1,convert=signed16),
     ReadingSpec("Gesundheit (SoH)","%",0x496D,4,0..120) { it/100.0 },
     ReadingSpec("Kühlmittel","°C",0x4804,2,-50..130,convert=signed16),
     ReadingSpec("Kühlmittel Auslass","°C",0x4990,2,-50..130,convert=signed16),
     ReadingSpec(ObdLabel.MAX_TEMP,"°C",0x4945,2,-45..100,offset=1) { it/100.0-50 },
-    ReadingSpec(ObdLabel.CHARGE_LIMIT,"kW",0x489C,3,0..600,convert=limit),
-    ReadingSpec(ObdLabel.DISCHARGE_LIMIT,"kW",0x489E,3,0..600,convert=limit),
-    ReadingSpec("DC-Spannung","V",0xEE17,2,0..1000,Ecu.CHARGER) { it/10.0 },
-    ReadingSpec("DC-Strom","A",0xEE16,2,0..650,Ecu.CHARGER) { it/100.0 },
-    ReadingSpec("Ladegerät Spannung","V",0xEE1C,2,0..1000,Ecu.CHARGER),
-    ReadingSpec("Ladegerät Strom","A",0xEE15,2,0..650,Ecu.CHARGER) { it/10.0 },
+    ReadingSpec(ObdLabel.CHARGE_LIMIT,"kW",0x489C,3,0..600,trailing=1,convert=limit),
+    ReadingSpec(ObdLabel.DISCHARGE_LIMIT,"kW",0x489E,3,0..600,trailing=1,convert=limit),
+    ReadingSpec("DC-Spannung","V",0xEE17,2,0..1000,Ecu.CHARGER,trailing=42) { it/10.0 },
+    ReadingSpec("DC-Strom","A",0xEE16,2,0..650,Ecu.CHARGER,trailing=42) { it/100.0 },
+    ReadingSpec("Ladegerät Spannung","V",0xEE1C,2,0..1000,Ecu.CHARGER,trailing=50),
+    ReadingSpec("Ladegerät Strom","A",0xEE15,2,0..650,Ecu.CHARGER,trailing=22) { it/10.0 },
     ReadingSpec("Kabelstrom","A",0xEE8D,2,0..650,Ecu.CHARGER) { it/10.0-410 },
-    ReadingSpec("Ladegerät","°C",0xEE19,1,-50..125,Ecu.CHARGER) { it.toByte().toDouble() },
+    ReadingSpec("Ladegerät","°C",0xEE19,1,-50..125,Ecu.CHARGER,trailing=43) { it.toByte().toDouble() },
     ReadingSpec("12 V · Spannung","V",0x40CD,2,6..18,Ecu.AUX) { it/40.0+5 },
     ReadingSpec("12 V · Strom","A",0x4090,2,-500..500,Ecu.AUX) { it/16.0-512 },
     ReadingSpec("12 V · Temperatur","°C",0x40D3,1,-50..100,Ecu.AUX) { it-50.0 },
@@ -115,13 +142,14 @@ private val specs = listOf(
     ReadingSpec("Wicklung 1 hinten","°C",0x4A00,4,-50..200,Ecu.REAR,convert=signed32),
     ReadingSpec("Wicklung 2 hinten","°C",0x4A01,4,-50..200,Ecu.REAR,convert=signed32),
     ReadingSpec("Inverter hinten","V",0x985C,2,0..700,Ecu.REAR) { it/4.0 },
-    ReadingSpec("Drehmoment vorn","Nm",0x49D4,4,-5000..5000,Ecu.FRONT) { it.toInt()-1024.0 },
+    ReadingSpec("Drehmoment vorn","Nm",0x49D4,4,-5000..5000,Ecu.FRONT,trailing=8) { it.toInt()-1024.0 },
     ReadingSpec("Tacho-Ladestand","%",0xDA51,2,0..100,Ecu.DIM,1,1) { it/10.0 },
     ReadingSpec("Tacho-Ladestand","%",0xDA52,2,0..100,Ecu.DIM,1,1) { it/10.0 },
     ReadingSpec("Kilometerstand","km",0x61BB,3,0..3000000,Ecu.DIM)
 )
 
-internal data class Measurement(val name:String, val value:Double?, val unit:String, val sampledMs:Long = 0L) {
+internal data class Measurement(val name:String, val value:Double?, val unit:String, val sampledMs:Long = 0L,
+    val diagnostic: String? = null) {
     fun display() = value?.let { compact(it, unit) } ?: "—"
     fun stale(now:Long) = sampledMs > 0 && value != null && now - sampledMs > maxOf(10_000L, interval(name)*3)
 
@@ -189,9 +217,17 @@ internal class ObdSession(private val ask:suspend (String)->String) {
         val groups = specs.filter { names == null || it.name in names }.groupBy { it.name }
         for ((name,choices) in groups) {
             progress(result.size+1,groups.size)
-            select(choices.first().ecu)
-            val value = choices.firstNotNullOfOrNull { it.decode(read(it.did)) }
-            result += Measurement(name,value,choices.first().unit,clock())
+            val diagnostics = mutableListOf<String>()
+            var value: Double? = null
+            for (choice in choices) {
+                select(choice.ecu)
+                val reply = read(choice.did)
+                value = choice.decode(reply)
+                diagnostics += choice.diagnostic(reply, value)
+                if (value != null) break
+            }
+            result += Measurement(name, value, choices.first().unit, clock(),
+                diagnostics.joinToString("\n"))
         }
         for (prefix in listOf("HV","DC")) {
             val volts = result.firstOrNull { it.name=="$prefix-Spannung" }?.value

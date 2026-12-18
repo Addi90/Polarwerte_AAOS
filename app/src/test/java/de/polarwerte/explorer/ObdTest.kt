@@ -70,6 +70,87 @@ class ObdTest {
         assertEquals(listOf("Adapter"),session.snapshot { _,_ -> }.filter { it.value!=null }.map { it.name })
     }
 
+    @Test fun documentedPolestarRepliesWithTrailingBytes() = runBlocking {
+        // Recorded 2024 responses in OBDb/Polestar-2 tests/test_cases/2024/commands.
+        val session = ObdSession { cmd ->
+            when (cmd) {
+                "22489C" -> "1EC6AE800762489C07163D98"
+                "22489E" -> "1EC6AE800762489E1481E000"
+                "224802" -> "1EC6AE8006624802FEFE03"
+                "224803" -> "1EC6AE800562480301A9"
+                "224945" -> "1EC6AE8006624945030040"
+                else -> if (cmd.startsWith("AT")) "OK" else "NO DATA"
+            }
+        }
+        session.initialize()
+        val actual = session.snapshot(setOf(ObdLabel.CHARGE_LIMIT, ObdLabel.DISCHARGE_LIMIT,
+            ObdLabel.MAX_TEMP, "HV-Spannung", "HV-Strom")) { _, _ -> }.associateBy { it.name }
+        assertEquals(118.89792, actual.getValue(ObdLabel.CHARGE_LIMIT).value!!, 0.00001)
+        assertEquals(344.055808, actual.getValue(ObdLabel.DISCHARGE_LIMIT).value!!, 0.00001)
+        assertEquals(-25.8, actual.getValue("HV-Strom").value!!, 0.00001)
+        assertEquals(-10.965, actual.getValue("HV-Leistung").value!!, 0.00001)
+        assertEquals("22489C · 4 B", actual.getValue(ObdLabel.CHARGE_LIMIT).diagnostic)
+        assertNull(actual.getValue(ObdLabel.MAX_TEMP).value)
+        assertTrue(actual.getValue(ObdLabel.MAX_TEMP).diagnostic!!.contains("Außerhalb Wertebereich"))
+        assertTrue(actual.getValue(ObdLabel.MAX_TEMP).diagnostic!!.contains("03 00 40"))
+    }
+
+    @Test fun powerLimitRejectsUnknownLengthsTruncationAndOutOfRangeValues() = runBlocking {
+        var reply = "1EC6AE80 07 62 48 9C 00 00 00 00"
+        val session = ObdSession { cmd -> if (cmd.startsWith("AT")) "OK" else reply }
+        session.initialize()
+        suspend fun charge() = session.snapshot(setOf(ObdLabel.CHARGE_LIMIT)) { _, _ -> }.single()
+        assertEquals(0.0, charge().value)
+        reply = "1EC6AE80 05 62 48 9C 12 34"
+        val unexpected = charge()
+        assertNull(unexpected.value)
+        assertTrue(unexpected.diagnostic!!.contains("Unerwartete Länge (2 B)"))
+        reply = "1EC6AE80 07 62 48 9C 07 16 3D"
+        assertNull(charge().value)
+        reply = "1EC6AE80 07 62 48 9C FF FF FF 98"
+        assertNull(charge().value)
+        assertTrue(charge().diagnostic!!.contains("Außerhalb Wertebereich"))
+        reply = "NO DATA"
+        assertEquals("22489C · NO DATA", charge().diagnostic)
+        reply = "1EC6AE80 03 7F 22 31"
+        assertTrue(charge().diagnostic!!.contains("7F2231"))
+        reply = "1EC6AE80 07 62 F1 90 12 34 56 78"
+        assertFalse(charge().diagnostic!!.contains("12345678"))
+    }
+
+    @Test fun completeExtendedChargerAndFrontTorqueResponses() = runBlocking {
+        // Real multi-frame response lengths from the Polestar OBDb captures.
+        fun extendedReply(ecu: Ecu, did: Int, bytes: List<Int>): String {
+            val payload = listOf(0x62, did shr 8, did and 255) + bytes
+            fun frame(data: List<Int>) = ecu.rx + data.joinToString("") { "%02X".format(it) }
+            val frames = mutableListOf(frame(listOf(0x10, payload.size) + payload.take(6)))
+            payload.drop(6).chunked(7).forEachIndexed { index, chunk ->
+                frames += frame(listOf(0x21 + index) + chunk + List(7 - chunk.size) { 0 })
+            }
+            return frames.joinToString("\r")
+        }
+        val session = ObdSession { cmd ->
+            when (cmd) {
+                "22EE15" -> extendedReply(Ecu.CHARGER, 0xEE15, listOf(0x00, 0x22) + List(22) { 0 })
+                "22EE16" -> extendedReply(Ecu.CHARGER, 0xEE16, listOf(0x31, 0xEC) + List(42) { 0 })
+                "22EE17" -> extendedReply(Ecu.CHARGER, 0xEE17, listOf(0x0F, 0x0A) + List(42) { 0 })
+                "22EE19" -> extendedReply(Ecu.CHARGER, 0xEE19, listOf(24) + List(43) { 0 })
+                "22EE1C" -> extendedReply(Ecu.CHARGER, 0xEE1C, listOf(0x00, 0xE6) + List(50) { 0 })
+                "2249D4" -> "1ED24E80100F6249D4000001\r1ED24E802184000000010000\r1ED24E802200000000000000"
+                else -> if (cmd.startsWith("AT")) "OK" else "NO DATA"
+            }
+        }
+        session.initialize()
+        val values = session.snapshot(setOf("Ladegerät Strom", "DC-Strom", "DC-Spannung",
+            "Ladegerät", "Ladegerät Spannung", "Drehmoment vorn")) { _, _ -> }.associate { it.name to it.value }
+        assertEquals(3.4, values["Ladegerät Strom"])
+        assertEquals(127.8, values["DC-Strom"])
+        assertEquals(385.0, values["DC-Spannung"])
+        assertEquals(24.0, values["Ladegerät"])
+        assertEquals(230.0, values["Ladegerät Spannung"])
+        assertEquals(-636.0, values["Drehmoment vorn"])
+    }
+
     @Test fun modulesKeepIndicesAndSkipSentinels() = runBlocking {
         val commands = mutableSetOf<String>()
         val session = ObdSession {

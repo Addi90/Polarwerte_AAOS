@@ -457,11 +457,13 @@ private fun LazyListScope.diagnostics(rows: List<Row>, obd: List<Measurement>, n
         section("OBD2")
         tiles(obd.map {
             val age = ((now - it.sampledMs) / 1000).coerceAtLeast(0)
-            Tile(it.name, if (it.stale(now)) "—" else it.display(), when {
+            val timing = when {
                 it.sampledMs == 0L -> null
                 it.stale(now) -> "Veraltet · vor $age s"
                 else -> "Vor $age s"
-            })
+            }
+            Tile(it.name, if (it.stale(now)) "—" else it.display(),
+                listOfNotNull(timing, it.diagnostic).joinToString("\n").takeIf { it.isNotBlank() })
         }, 2)
     }
     section("Android Automotive")
