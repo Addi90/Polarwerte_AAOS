@@ -10,9 +10,21 @@ Unter **Übersicht → Alle Werte → Menü → Verbindung → Demo starten** we
 | --- | --- | --- |
 | ![Übersicht mit Ladebereitschaft und Leistungsverlauf](docs/screenshots/overview.png) | ![Zellspannungen mit hervorgehobenen Extremwerten und Spreizung](docs/screenshots/battery-voltage.png) | ![Temperaturkarte mit Sensorgruppen und Temperaturspanne](docs/screenshots/battery-temperature.png) |
 
+## Energie in 0.12
+
+Im Stand unter **Alle Werte → Energie** stehen zwei Ansichten zur Verfügung. Die Demo zeigt hier ein separates Winterbeispiel. In der Fahransicht ergänzt die aktuelle HV-Heizleistung die Akkuleistung. Bei Hinweisen auf Akkuerwärmung erscheint ein Hinweis am Ladelimit auf kompatiblen Listen-Hosts.
+
+- **Vorkonditionierung** zeigt die HV-Heizung, die mittlere Akkutemperatur, den Verlauf des BMS-Ladelimits und den Kühlkreislauf. Die App vermutet eine Akkuerwärmung bei mindestens 0,5 kW Heizleistung über mindestens eine Minute, laufender Pumpe und einem um mindestens 1 °C erwärmten Vorlauf oberhalb der Auslasstemperatur. Das ist eine Heuristik. Eine gezielte Vorbereitung auf einen Ladestopp ist damit nicht nachweisbar.
+- **Energiedetektiv** zieht die Heizleistung von der Nettoentnahme ab, wenn das Kabel getrennt ist, beide Werte höchstens drei Sekunden auseinanderliegen und die Differenz nicht negativ ist. Die Heizenergie wird aus aufeinanderfolgenden Messungen integriert. Der Verlauf bleibt bis zu zehn Minuten im Arbeitsspeicher. Unterbrechungen über 15 Sekunden starten ein neues Zeitfenster.
+- Die experimentellen Abfragen für die Heizung (224345), Akkupumpe (224867) und mittlere Temperatur (22491B) basieren auf dem [Polestar-2-Signalsatz von OBDb](https://github.com/OBDb/Polestar-2/tree/main/signalsets/v3) unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Die Umsetzung verwendet kW und eigene Plausibilitätsgrenzen. Die verfügbaren Heizungsbeispiele zeigen nur Nullwerte. Im Fahrzeug unter **Menü → Diagnose** bei kaltem und warmem Akku prüfen.
+
+| Vorkonditionierung | Energiedetektiv |
+| --- | --- |
+| ![Vorkonditionierung im Winterbeispiel](docs/screenshots/preconditioning.png) | ![Energie im Winterbeispiel](docs/screenshots/energy.png) |
+
 ## Lokal bauen und starten
 
-Der Stand im Repository ist Version **0.11**. Die App ist in Kotlin mit Jetpack Compose geschrieben und benötigt Android Automotive OS ab API 29. Zum Bauen sind JDK 17, Android SDK 35 und Build Tools 35.0.0 erforderlich.
+Der Stand im Repository ist Version **0.12**. Die App ist in Kotlin mit Jetpack Compose geschrieben und benötigt Android Automotive OS ab API 29. Zum Bauen sind JDK 17, Android SDK 35 und Build Tools 35.0.0 erforderlich.
 
 1. Das Repository in Android Studio öffnen. Als Ziel ein Automotive-AVD wählen und **Run** drücken.
 2. Alternativ `./gradlew testDebugUnitTest lintDebug assembleDebug` im Repository ausführen. Die Debug-APK liegt unter `app/build/outputs/apk/debug/`.
@@ -21,7 +33,7 @@ Auf dem eingerichteten Mac startet `./dev emulator` das Profil `Polarwerte_AAOS`
 
 ## Prüfen im Fahrzeug
 
-1. **Übersicht** zeigt Ladebereitschaft, Akkuleistung, Leistungslimit und Akkutemperatur. Die Akkuleistung ist der vorzeichenbehaftete Momentanwert des Hochvolt-Akkus. Der Leistungsverlauf in Übersicht und Fahrt zeigt die letzten zwei oder fünf Minuten. Orange steht für Entnahme, Blau für Leistung in den Akku. Messlücken bleiben leer. Der Verlauf bleibt bei kurzen Verbindungsabbrüchen im Speicher. Beim manuellen Trennen, beim Wechsel zur Demo oder beim Prozessende wird er gelöscht. Die Ladebereitschaft entspricht der aktuellen Ladegrenze des Batteriemanagementsystems (BMS). Das Leistungslimit ist die Entladegrenze des BMS. Falls der wärmste Akkusensor nicht verfügbar ist, zeigt die App die Durchschnittstemperatur aus Android Automotive, sofern vorhanden.
+1. **Übersicht** zeigt Ladebereitschaft, Akkuleistung, Leistungslimit und Akkutemperatur. Die Akkuleistung ist der vorzeichenbehaftete Momentanwert des Hochvolt-Akkus. Der Leistungsverlauf in Übersicht und Fahrt zeigt die letzten zwei oder fünf Minuten. Orange steht für Entnahme, Blau für Leistung in den Akku. Messlücken bleiben leer. Der Verlauf bleibt bei kurzen Verbindungsabbrüchen im Speicher. Beim manuellen Trennen, beim Wechsel zur Demo oder beim Prozessende wird er gelöscht. Die Ladebereitschaft entspricht der aktuellen Ladegrenze des Batteriemanagementsystems (BMS). Das Leistungslimit ist die Entladegrenze des BMS. Falls der wärmste Akkusensor nicht verfügbar ist, zeigt die App die Durchschnittstemperatur aus OBD2 oder Android Automotive, sofern vorhanden.
 2. **Batterie** zeigt Hochvolt-Akku, Laden und 12-V-Batterie. **Batteriekarte** öffnet eine eigene Seite. Bei bestehender OBD2-Verbindung startet dort eine Messung mit bis zu 108 Zellspannungen und 54 Temperatursensoren. Beim Verlassen der Karte endet die Abfrage nach dem laufenden Befehl. In der Karte zwischen **Zellspannung** und **Temperatur** wechseln und eine Messgruppe für Einzelwerte antippen. Jede Gruppe zeigt ihre kleinste und größte gültige Messung im Kopf. Minimum, Maximum und Spreizung beziehen sich auf die gültigen Werte der aktuellen Messung. Die Positionen im Akku sind unbekannt. Die Karte folgt der Diagnosereihenfolge.
 3. **Fahrt** zeigt Geschwindigkeit, Fahrstufe, Kilometerstand und Messwerte zum Antrieb.
 4. Unter **Menü → Verbindung** nur im Stand nach dem eigenen BLE-ELM327 suchen. Andere OBD-Apps vorher trennen. Android 10 und 11 verlangen dafür eine Standortfreigabe. Die App liest keinen Standort und sendet zum Fahrzeug ausschließlich UDS-22-Lesebefehle. Nach der Auswahl hält ein Vordergrunddienst die Verbindung auch beim App-Wechsel. **Verbindung trennen** oder **Trennen** in der Benachrichtigung beendet die Sitzung und löscht die lokal gespeicherte Adapteradresse. Ab Android 13 Benachrichtigungen zulassen, damit diese Aktion sichtbar ist. Bei einer Unterbrechung versucht die App nach 2 bis 60 Sekunden erneut zu verbinden. Nach einem Neustart der App wird eine aktive Sitzung fortgesetzt. Wenn Android den Bildschirm als inaktiv meldet, pausieren neue Messrunden bis zum Aufwachen. Das Verhalten im Tiefschlaf hängt vom Fahrzeug ab. Über **Fahrzeugzugriff anfragen** lassen sich die Freigaben für Android Automotive anfragen. **Demo starten** zeigt simulierte Werte.

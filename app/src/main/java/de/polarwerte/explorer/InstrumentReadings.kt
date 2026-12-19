@@ -7,12 +7,14 @@ internal data class Dial(
     val blue: Boolean = false, val instrument: Instrument = Instrument.NUMBER
 )
 
-internal fun dials(tab: CarTab, samples: List<Measurement>, rows: List<Row>, now: Long): List<Dial> {
+internal fun dials(tab: CarTab, samples: List<Measurement>, rows: List<Row>, now: Long, history: List<ThermalPoint> = emptyList()): List<Dial> {
     val v = DashboardValues(rows, samples, now)
     val data = drivingData(samples, rows, now)
     fun system(id: String) = v.aaos(id).value
     fun obd(name: String) = v.metric(name).value
     val bms = Dial("SoC · BMS", data.bms, "Anzeige ${data.displayed}", instrument = Instrument.BATTERY)
+    val energy = energyReport(samples, rows, history, now)
+    val heaterNote = energy.heater?.let { "HV-Heizung ${compact(it, "kW")}" }.orEmpty()
     val signedPower = v.power
     val direction = when {
         signedPower == null || !signedPower.isFinite() -> ""
@@ -20,17 +22,17 @@ internal fun dials(tab: CarTab, samples: List<Measurement>, rows: List<Row>, now
         signedPower > 0.0 -> "Aus dem Akku"
         else -> "Kein Leistungsfluss"
     }
-    val power = Dial("Akkuleistung", v.batteryPower().value, direction,
+    val power = Dial("Akkuleistung", v.batteryPower().value, listOf(direction, heaterNote).filter { it.isNotBlank() }.joinToString(" · "),
         blue = (signedPower ?: 0.0) < 0, instrument = Instrument.POWER)
     // Keep the related readings together for the driving display.
     return when (tab) {
         CarTab.LIMITS -> listOf(
             bms, power,
-            Dial("Max. Laden", data.charge, blue = true, instrument = Instrument.LIMIT),
+            Dial("Max. Laden", data.charge, if (energy.heatingLikely) energy.status else "", blue = true, instrument = Instrument.LIMIT),
             Dial("Max. Fahren", data.discharge, instrument = Instrument.LIMIT),
             Dial("Akku-Temp.", data.temperature, when {
                 data.temperature == "—" -> ""
-                data.average -> "Ø AAOS"
+                data.average -> if (v.sample(ObdLabel.AVG_TEMP) != null) "Ø OBD2" else "Ø AAOS"
                 else -> "Maximum"
             }, instrument = Instrument.TEMPERATURE),
             Dial("Reichweite", system("RANGE_REMAINING"))

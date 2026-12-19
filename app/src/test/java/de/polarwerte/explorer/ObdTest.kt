@@ -50,7 +50,7 @@ class ObdTest {
         }
         session.initialize()
         val values = session.snapshot { _,_ -> }.associate { it.name to it.value }
-        assertEquals(30,values.size)
+        assertEquals(34,values.size)
         assertEquals(50.0,values["HV-Ladestand"])
         assertEquals(381.0,values["HV-Spannung"])
         assertEquals(-3.81,values["HV-Leistung"])

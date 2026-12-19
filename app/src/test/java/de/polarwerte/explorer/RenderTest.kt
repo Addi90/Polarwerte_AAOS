@@ -63,6 +63,18 @@ class RenderTest {
         }
     }
 
+    @Test fun winterExampleSwitchesBetweenRadarAndEnergy() {
+        ui.setContent {
+            val context = LocalContext.current
+            PolarTheme { Dashboard(DashboardPage.ENERGY,true,demoRows(0),"","",remember { BleProbe(context) },{},{},{},{},{}) }
+        }
+        ui.onNodeWithText("Akku wird vermutlich erwärmt").assertExists()
+        ui.onNodeWithText("Energiedetektiv").performClick()
+        ui.onNodeWithText("1,45 kW").assertExists()
+        ui.onNodeWithText("Vorkonditionierung").performClick()
+        ui.onNodeWithText("+36 kW").assertExists()
+    }
+
     @Test fun portraitDemo() {
         ui.setContent {
             val context = LocalContext.current

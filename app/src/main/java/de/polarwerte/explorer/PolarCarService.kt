@@ -119,7 +119,7 @@ private class PolarScreen(context: CarContext) : Screen(context), DefaultLifecyc
             samples.any { it.stale(now) } -> "Daten veraltet"
             else -> "OBD2"
         }
-        return Panel(selected, dials(selected, samples, system, now), status, parked)
+        return Panel(selected, dials(selected, samples, system, now, probe.thermalHistory), status, parked)
     }
 
     private fun update() {

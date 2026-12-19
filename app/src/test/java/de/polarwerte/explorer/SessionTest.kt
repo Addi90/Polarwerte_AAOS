@@ -76,6 +76,8 @@ class SessionTest {
         fun reply() {
             val command = String(link.latestWrittenBytes).trim()
             val response = when (command) {
+                "224867" -> "1EC6AE80 04 62 48 67 62"
+                "22491B" -> "1EC6AE80 05 62 49 1B 19 14"
                 "224803" -> "1EC6AE80 05 62 48 03 01 7D"
                 "224802" -> "1EC6AE80 05 62 48 02 FF 9C"
                 else -> if (command.startsWith("AT")) "OK" else "NO DATA"
@@ -89,7 +91,13 @@ class SessionTest {
         probe.show()
         probe.hide()
         assertFalse(link.isClosed)
-        repeat(13) { reply() }
+        // Complete the first HV batch in the background, including the thermal queries.
+        for (i in 1..25) {
+            if (probe.powerHistory.isNotEmpty()) break
+            reply()
+        }
+        assertEquals(2352.0, probe.readings.single { it.name == ObdLabel.PUMP }.value)
+        assertFalse(link.isClosed)
         assertTrue(probe.status, probe.powerHistory.any { it.kilowatts == -3.81 })
         link.notifyDisconnection(device.address)
         main.idle()

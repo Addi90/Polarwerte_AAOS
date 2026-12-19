@@ -89,6 +89,8 @@ class BleProbe(private val context: Context) {
     var ready by mutableStateOf(false)
         private set
     internal var readings by mutableStateOf(emptyList<Measurement>())
+    internal var thermalHistory by mutableStateOf(emptyList<ThermalPoint>())
+        private set
     internal var powerHistory by mutableStateOf(emptyList<PowerSample>())
         private set
     internal fun recordFallback(rows: List<Row>) {
@@ -142,6 +144,7 @@ class BleProbe(private val context: Context) {
         ready = false
         clearModuleScan()
         readings = emptyList()
+        thermalHistory = emptyList()
         if (!keepHistory) powerHistory = emptyList()
         updated = ""
         handler.removeCallbacksAndMessages(null)
@@ -302,6 +305,9 @@ class BleProbe(private val context: Context) {
                     val batch = session.snapshot(names, SystemClock::elapsedRealtime) { _, _ -> }
                     batch.forEach { latest[it.name] = it }
                     readings = latest.values.toList()
+                    batch.firstOrNull { it.name == ObdLabel.HEATER }?.let {
+                        thermalHistory = thermalHistory.recordThermal(readings, it.sampledMs)
+                    }
                     batch.firstOrNull { it.name == HV_POWER_NAME }?.let {
                         powerHistory = powerHistory.recordPower(it.sampledMs, it.value)
                         nextPower = it.sampledMs + 1500L

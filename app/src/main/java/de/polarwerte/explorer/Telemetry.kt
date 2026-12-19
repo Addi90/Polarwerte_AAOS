@@ -46,7 +46,7 @@ enum class State(val label: String) {
 }
 
 data class Row(val name: String, val id: Int?, val area: Int?, val type: String, val rate: String,
-               val state: State, val value: String = "", val time: String = "", val numeric: Double? = null, val sampledMs: Long = 0L) {
+               val state: State, val value: String = "", val time: String = "", val numeric: Double? = null, val sampledMs: Long = 0L, val flag: Boolean? = null) {
     val title get() = signals[name]?.title ?: name
     val key get() = "$name/$id/$area"
     val hex get() = id?.let { "0x%08X".format(it) } ?: "—"
@@ -59,7 +59,7 @@ fun demoRows(tick: Int): List<Row> = signals.values.map { signal ->
         else -> signal.example
     }
     Row(signal.name,null,0,signal.example.javaClass.simpleName,"Demo · 1 Hz", State.OK,
-        signal.format(raw),Instant.now().toString(), (raw as? Number)?.toDouble()?.times(signal.factor))
+        signal.format(raw),Instant.now().toString(), (raw as? Number)?.toDouble()?.times(signal.factor), flag = raw as? Boolean)
 }
 
 // An explicit allowlist keeps identifiers, vendor payloads and BLE addresses out of files.

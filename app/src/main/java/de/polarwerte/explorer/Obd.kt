@@ -14,6 +14,7 @@ internal class Prompt {
 
 internal enum class Ecu(val tx: String, val rx: String) {
     HV("1DD01635","1EC6AE80"), CHARGER("1DD01634","1EC68E80"),
+    CLIMATE("1DD01A11","1F422E80"),
     AUX("1DD01A01","1F402E80"), REAR("1DD01637","1EC6EE80"),
     FRONT("1DD01692","1ED24E80"), DIM("1DD01801","1F002E80")
 }
@@ -70,8 +71,8 @@ internal fun payload(reply: String, ecu: Ecu, did: Int, sizes: Set<Int>?): List<
 
 internal data class ReadingSpec(val name:String, val unit:String, val did:Int, val width:Int,
     val range:IntRange, val ecu:Ecu = Ecu.HV, val offset:Int = 0, val trailing:Int = 0,
-    val convert:(Long)->Double = { it.toDouble() }) {
-    private val lengths get() = setOf(width + offset, width + offset + trailing)
+    val exactLength:Int? = null, val convert:(Long)->Double = { it.toDouble() }) {
+    private val lengths get() = exactLength?.let { setOf(it) } ?: setOf(width + offset, width + offset + trailing)
 
     fun decode(reply:String): Double? {
         val end = width + offset
@@ -110,6 +111,10 @@ private val limit: (Long)->Double = { it*4.0/15625 }
 internal object ObdLabel {
     const val CHARGE_LIMIT = "Ladelimit"
     const val DISCHARGE_LIMIT = "Entladelimit"
+    const val HEATER = "HV-Heizung"
+    const val REQUEST = "Heizung angefordert"
+    const val PUMP = "Akkupumpe"
+    const val AVG_TEMP = "Akku Ø"
     const val MAX_TEMP = "Akku Maximum"
 }
 
@@ -124,6 +129,11 @@ private val specs = listOf(
     ReadingSpec("Gesundheit (SoH)","%",0x496D,4,0..120) { it/100.0 },
     ReadingSpec("Kühlmittel","°C",0x4804,2,-50..130,convert=signed16),
     ReadingSpec("Kühlmittel Auslass","°C",0x4990,2,-50..130,convert=signed16),
+    // Experimental Polestar 2 signals. Validate the complete 5-byte heater payload.
+    ReadingSpec(ObdLabel.AVG_TEMP,"°C",0x491B,2,-45..90) { it/100.0-50 },
+    ReadingSpec(ObdLabel.PUMP,"U/min",0x4867,1,0..6100) { it*24.0 },
+    ReadingSpec(ObdLabel.HEATER,"kW",0x4345,2,0..15,Ecu.CLIMATE,offset=1,exactLength=5) { it/50.0 },
+    ReadingSpec(ObdLabel.REQUEST,"kW",0x4345,2,0..15,Ecu.CLIMATE,offset=3) { it/50.0 },
     ReadingSpec(ObdLabel.MAX_TEMP,"°C",0x4945,2,-45..100,offset=1) { it/100.0-50 },
     ReadingSpec(ObdLabel.CHARGE_LIMIT,"kW",0x489C,3,0..600,trailing=1,convert=limit),
     ReadingSpec(ObdLabel.DISCHARGE_LIMIT,"kW",0x489E,3,0..600,trailing=1,convert=limit),
@@ -156,6 +166,7 @@ internal data class Measurement(val name:String, val value:Double?, val unit:Str
 }
 
 internal fun interval(name: String): Long = when (name) {
+    ObdLabel.HEATER, ObdLabel.REQUEST -> 3000L
     "HV-Spannung", "HV-Strom", HV_POWER_NAME, "Geschwindigkeit" -> 1500L
     "DC-Spannung", "DC-Strom", "DC-Leistung" -> 2000L
     "HV-Ladestand", "Tacho-Ladestand", ObdLabel.CHARGE_LIMIT, ObdLabel.DISCHARGE_LIMIT -> 5000L
@@ -215,18 +226,24 @@ internal class ObdSession(private val ask:suspend (String)->String) {
     suspend fun snapshot(names: Set<String>? = null, clock: () -> Long = { 0L }, progress:(Int,Int)->Unit): List<Measurement> {
         val result = mutableListOf<Measurement>()
         val groups = specs.filter { names == null || it.name in names }.groupBy { it.name }
+        // Both heater fields must come from the same ECU response.
+        val replies = mutableMapOf<Pair<Ecu,Int>,Pair<String,Long>>()
         for ((name,choices) in groups) {
             progress(result.size+1,groups.size)
             val diagnostics = mutableListOf<String>()
             var value: Double? = null
+            var stamp = 0L
             for (choice in choices) {
-                select(choice.ecu)
-                val reply = read(choice.did)
+                val (reply, time) = replies.getOrPut(choice.ecu to choice.did) {
+                    select(choice.ecu)
+                    read(choice.did) to clock()
+                }
+                stamp = time
                 value = choice.decode(reply)
                 diagnostics += choice.diagnostic(reply, value)
                 if (value != null) break
             }
-            result += Measurement(name, value, choices.first().unit, clock(),
+            result += Measurement(name, value, choices.first().unit, stamp,
                 diagnostics.joinToString("\n"))
         }
         for (prefix in listOf("HV","DC")) {

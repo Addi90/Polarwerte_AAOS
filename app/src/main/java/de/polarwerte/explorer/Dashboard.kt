@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 
 internal enum class DashboardPage(val title: String) {
-    OVERVIEW("Übersicht"), BATTERY("Batterie"), DRIVE("Fahrt"), MENU("Menü"), BATTERY_MAP("Batteriekarte")
+    OVERVIEW("Übersicht"), BATTERY("Batterie"), DRIVE("Fahrt"), ENERGY("Energie"), MENU("Menü"), BATTERY_MAP("Batteriekarte")
 }
 
 private enum class MenuPage(val title: String) {
@@ -73,6 +73,7 @@ internal fun Dashboard(
     val stale = readings.any { it.stale(now) }
     val hasObdReadings = readings.any { it.name != "Adapter" && it.value != null }
     var menu by rememberSaveable { mutableStateOf(MenuPage.CONNECTION) }
+    var energyTab by rememberSaveable { mutableIntStateOf(0) }
     var returnFromMenu by rememberSaveable { mutableStateOf(DashboardPage.OVERVIEW) }
 
     fun openConnection() {
@@ -104,8 +105,8 @@ internal fun Dashboard(
             if (!inMenu) SymbolButton(R.drawable.menu, "Menü", ink, ::openConnection)
         }
         HorizontalDivider(thickness = 2.dp, color = orange)
-        if (!inMenu) Tabs(DashboardPage.entries.take(3).map { it.title }, page.ordinal,
-            listOf(R.drawable.overview, R.drawable.battery, R.drawable.drive)) {
+        if (!inMenu) Tabs(DashboardPage.entries.take(4).map { it.title }, page.ordinal,
+            listOf(R.drawable.overview, R.drawable.battery, R.drawable.drive, R.drawable.energy)) {
             onPage(DashboardPage.entries[it])
         }
         key(page, if (page == DashboardPage.MENU) menu else null) {
@@ -116,6 +117,7 @@ internal fun Dashboard(
                     if (page != DashboardPage.MENU) {
                         item {
                             SourceLine(when {
+                                demo && page == DashboardPage.ENERGY -> "Demo · Winterbeispiel im Stand"
                                 demo -> "Demo · simulierte Werte"
                                 stale -> "Messwerte veraltet · letzte Abfrage ${probe.updated}"
                                 hasObdReadings -> "OBD2 · ${probe.updated}  /  Android Automotive"
@@ -139,6 +141,14 @@ internal fun Dashboard(
                             item { Action("Fahransicht", openDriving) }
                             drive(values, columns)
                             item { PowerHistory(probe.powerHistory, demo, plotHeight, wide) }
+                        }
+                        DashboardPage.ENERGY -> {
+                            item { Tabs(listOf("Vorkonditionierung", "Energiedetektiv"), energyTab) { energyTab = it } }
+                            item {
+                                val report = if (demo) winterExample else energyReport(readings, rows, probe.thermalHistory, now)
+                                EnergyView(report, energyTab == 0)
+                            }
+                            if (!demo && !probe.active) item { Action("OBD2 verbinden", ::openConnection) }
                         }
                         DashboardPage.MENU -> {
                             item {

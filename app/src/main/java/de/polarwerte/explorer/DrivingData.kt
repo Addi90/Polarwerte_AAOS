@@ -17,7 +17,7 @@ internal fun drivingData(readings: List<Measurement>, rows: List<Row>, now: Long
         return sample.takeIf { it.value?.isFinite() == true }
     }
     val hottest = fresh(ObdLabel.MAX_TEMP)
-    val average = rows.firstOrNull {
+    val average = fresh(ObdLabel.AVG_TEMP)?.value ?: rows.firstOrNull {
         it.name == "EV_BATTERY_AVERAGE_TEMPERATURE" && it.state == State.OK &&
             it.numeric?.isFinite() == true && (it.sampledMs == 0L || now - it.sampledMs <= 30_000L)
     }?.numeric

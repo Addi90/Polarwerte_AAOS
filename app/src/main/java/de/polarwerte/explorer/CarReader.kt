@@ -86,7 +86,7 @@ class CarReader(private val context: Context) {
                         val stamp = if (sample.timestamp > 0) Instant.now().minusNanos(age).toString() else ""
                         row.copy(state = State.OK,value = signal.format(sample.value),time = stamp,
                             numeric = (sample.value as? Number)?.toDouble()?.takeIf { it.isFinite() }?.times(signal.factor),
-                            sampledMs = sample.timestamp / 1_000_000L)
+                            flag = sample.value as? Boolean, sampledMs = sample.timestamp / 1_000_000L)
                     }
                 } catch (_: SecurityException) {
                     row.copy(state = State.DENIED)
